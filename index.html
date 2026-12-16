@@ -92,9 +92,19 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 @media (prefers-reduced-motion: reduce) { .mic.on::after { animation: none; } }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { margin: 0; color: var(--muted); font-size: 14px; }
-.sizes { display: flex; gap: 6px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
-.sizes button { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+.sizes { margin-top: 12px; }
+.sizeMenu > summary { display: inline-block; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--ink); border-radius: 10px; padding: 6px 14px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.sizeList { margin-top: 8px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.sizeList button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 10px; padding: 8px 4px; font: inherit; font-size: 14px; cursor: pointer; }
+.sizeList button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.sizes button.unused { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; }
 .sizes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.indicators { margin-top: 8px; position: relative; }
+.indicators > summary { display: inline-block; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 10px; padding: 6px 14px; font-size: 15px; cursor: pointer; }
+.indicators[open] > summary { border-color: var(--accent); }
+.indMenu { margin-top: 8px; display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: var(--surface); }
+.indMenu label { display: flex; align-items: center; gap: 10px; padding: 8px 6px; font-size: 15px; cursor: pointer; }
+.indMenu input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .zoom { display: flex; gap: 6px; margin-top: 8px; }
 .zoom button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 10px; padding: 6px 14px; font: inherit; font-size: 15px; cursor: pointer; min-width: 44px; }
 .zoom button:disabled { opacity: 0.4; cursor: default; }
@@ -145,7 +155,6 @@ details.backup > summary { text-align: center; }
   .wrap { max-width: 1440px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-block: 20px 24px; }
   .wrap > .header { grid-column: 1 / -1; grid-row: 1; }
   .wrap > p.fine:last-child { grid-column: 1 / -1; grid-row: 5; text-align: center; }
-  .sizes { flex-wrap: wrap; overflow: visible; }
   h1 { font-size: 34px; }
   h2 { font-size: 13px; }
   .big { font-size: 48px; }
@@ -156,7 +165,7 @@ details.backup > summary { text-align: center; }
   .holding .avg { font-size: 20px; }
   .holding .buyto { font-size: 15px; }
   .holding .buyto .buyto-row { font-size: 18px; }
-  .sizes button { font-size: 15px; padding: 8px 13px; }
+  .sizeList button { font-size: 15px; }
   section[aria-labelledby="totalsHead"] { grid-column: 1; grid-row: 2; }
   section[aria-labelledby="holdHead"] { grid-column: 1; grid-row: 3; margin-top: -16px; }
   section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 2 / span 2; }
@@ -207,6 +216,10 @@ details[open] summary { margin-bottom: 12px; }
   <section class="card" aria-labelledby="chartHead">
     <h2 id="chartHead">Chart</h2>
     <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
+    <details class="indicators" id="indicators">
+      <summary>Indicators</summary>
+      <div class="indMenu" id="indMenu"></div>
+    </details>
     <div class="zoom" role="group" aria-label="Zoom">
       <button type="button" id="zoomOutBtn" aria-label="Zoom out">−</button>
       <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
@@ -298,7 +311,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.7.5</p>
+  <p class="fine" style="text-align:center">Version 0.7.7</p>
 </main>
 
 <script>
@@ -748,16 +761,26 @@ async function fetchCandles(sym, base, force) {
   return raw;
 }
 
+// The candle size is a dropdown: the button shows the current size, and opening it lists all of them.
 function renderSizes() {
   el.sizes.replaceChildren();
+  const det = document.createElement("details");
+  det.className = "sizeMenu";
+  const sum = document.createElement("summary");
+  sum.textContent = CANDLE_SIZES[chartIdx].label;
+  det.append(sum);
+  const list = document.createElement("div");
+  list.className = "sizeList";
   CANDLE_SIZES.forEach((def, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = def.label;
     b.setAttribute("aria-pressed", String(i === chartIdx));
     b.addEventListener("click", () => { chartIdx = i; chartVisible = 0; renderSizes(); loadChart(); });
-    el.sizes.append(b);
+    list.append(b);
   });
+  det.append(list);
+  el.sizes.append(det);
 }
 
 function timeLabel(t, def) {
@@ -778,14 +801,68 @@ function niceTicks(lo, hi, n) {
   return ticks;
 }
 
+// Indicators. Each is worked out on every candle loaded, so the averages are correct at any zoom.
+const INDICATORS = [
+  { key: "sma20", label: "Simple moving average (20)" },
+  { key: "sma50", label: "Simple moving average (50)" },
+  { key: "ema20", label: "Exponential moving average (20)" },
+  { key: "boll", label: "Bollinger Bands (20, 2)" },
+];
+const activeInd = {};
+function smaSeries(vals, n) {
+  const out = new Array(vals.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < vals.length; i++) {
+    sum += vals[i];
+    if (i >= n) sum -= vals[i - n];
+    if (i >= n - 1) out[i] = sum / n;
+  }
+  return out;
+}
+function emaSeries(vals, n) {
+  const out = new Array(vals.length).fill(null);
+  if (vals.length < n) return out;
+  const k = 2 / (n + 1);
+  let prev = vals.slice(0, n).reduce((a, b) => a + b, 0) / n;
+  out[n - 1] = prev;
+  for (let i = n; i < vals.length; i++) { prev = vals[i] * k + prev * (1 - k); out[i] = prev; }
+  return out;
+}
+function indicatorLines(key, closes) {
+  if (key === "sma20") return [{ values: smaSeries(closes, 20), color: "var(--accent)", dash: "" }];
+  if (key === "sma50") return [{ values: smaSeries(closes, 50), color: "var(--live)", dash: "" }];
+  if (key === "ema20") return [{ values: emaSeries(closes, 20), color: "#7C3AED", dash: "" }];
+  if (key === "boll") {
+    const mid = smaSeries(closes, 20);
+    const up = [], low = [];
+    for (let i = 0; i < closes.length; i++) {
+      if (mid[i] === null) { up.push(null); low.push(null); continue; }
+      const win = closes.slice(i - 19, i + 1);
+      const sd = Math.sqrt(win.reduce((a, v) => a + (v - mid[i]) ** 2, 0) / 20);
+      up.push(mid[i] + 2 * sd); low.push(mid[i] - 2 * sd);
+    }
+    return [
+      { values: up, color: "#64748B", dash: "4 3" },
+      { values: mid, color: "#64748B", dash: "" },
+      { values: low, color: "#64748B", dash: "4 3" },
+    ];
+  }
+  return [];
+}
+
 // chartVisible is how many of the newest candles are shown; 0 shows all of them (zoom).
 let chartVisible = 0, chartData = null;
 
 function drawCandles(allCandles, def) {
-  const candles = chartVisible > 0 && chartVisible < allCandles.length ? allCandles.slice(-chartVisible) : allCandles;
+  const offset = chartVisible > 0 && chartVisible < allCandles.length ? allCandles.length - chartVisible : 0;
+  const candles = allCandles.slice(offset);
+  const closes = allCandles.map((c) => c.close);
+  const lines = [];
+  for (const ind of INDICATORS) if (activeInd[ind.key]) for (const ln of indicatorLines(ind.key, closes)) lines.push({ ...ln, values: ln.values.slice(offset) });
   const W = 360, H = 260, L = 62, R = 8, T = 10, B = 24;
   const pw = W - L - R, ph = H - T - B;
-  const hi0 = Math.max(...candles.map((c) => c.high)), lo0 = Math.min(...candles.map((c) => c.low));
+  const extra = lines.flatMap((ln) => ln.values.filter((v) => v !== null));
+  const hi0 = Math.max(...candles.map((c) => c.high), ...extra), lo0 = Math.min(...candles.map((c) => c.low), ...extra);
   const pad = (hi0 - lo0 || hi0 || 1) * 0.04;
   const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
   const y = (v) => T + (hi - v) / span * ph;
@@ -810,11 +887,34 @@ function drawCandles(allCandles, def) {
     const top = y(Math.max(c.open, c.close)), bot = y(Math.min(c.open, c.close));
     add("rect", { x: x - bw / 2, y: top, width: bw, height: Math.max(1, bot - top), fill: color });
   });
+  for (const ln of lines) {
+    let d = "", pen = false;
+    ln.values.forEach((v, i) => {
+      if (v === null) { pen = false; return; }
+      const x = L + (i + 0.5) * step;
+      d += (pen ? "L" : "M") + x.toFixed(1) + " " + y(v).toFixed(1) + " ";
+      pen = true;
+    });
+    if (d) add("path", { d: d.trim(), fill: "none", stroke: ln.color, "stroke-width": 1.4, "stroke-dasharray": ln.dash || null, "stroke-linejoin": "round" });
+  }
   const first = add("text", { x: L, y: H - 6 });
   first.textContent = timeLabel(candles[0].t, def);
   const last = add("text", { x: W - R, y: H - 6, "text-anchor": "end" });
   last.textContent = timeLabel(candles[candles.length - 1].t, def);
   return svg;
+}
+
+function buildIndicatorMenu() {
+  el.indMenu.replaceChildren();
+  for (const ind of INDICATORS) {
+    const lab = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !!activeInd[ind.key];
+    box.addEventListener("change", () => { activeInd[ind.key] = box.checked; redrawChart(); });
+    lab.append(box, document.createTextNode(ind.label));
+    el.indMenu.append(lab);
+  }
 }
 
 function redrawChart() {
@@ -1115,6 +1215,8 @@ render();
 loadBackupSettings();
 setupVoice();
 renderSizes();
+el.indMenu = $("indMenu");
+buildIndicatorMenu();
 el.zoomOut = $("zoomOutBtn"); el.zoomIn = $("zoomInBtn");
 $("zoomInBtn").addEventListener("click", () => zoom(-1));
 $("zoomOutBtn").addEventListener("click", () => zoom(1));
