@@ -167,6 +167,9 @@ details[open] summary { margin-bottom: 12px; }
         <label>Price per coin (USD)
           <input id="price" class="num" type="text" inputmode="decimal" placeholder="60000">
         </label>
+        <label>Fee (USD, optional)
+          <input id="fee" class="num" type="text" inputmode="decimal" placeholder="0">
+        </label>
         <label>Date bought
           <input id="when" type="date">
         </label>
@@ -218,7 +221,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.3.3</p>
+  <p class="fine" style="text-align:center">Version 0.4.0</p>
 </main>
 
 <script>
@@ -244,7 +247,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"),
+  mic: $("mic"), micHint: $("micHint"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), refreshPrices: $("refreshPrices"), priceNote: $("priceNote"),
@@ -258,6 +261,9 @@ let trades = [];   // { id, coin, qty, price, at }
 let prices = {};   // symbol -> { price, change }
 let priceNote = "";
 
+// What a buy cost in total: amount times price, plus the fee if there was one.
+function buyCost(t) { return t.qty * t.price + (t.fee || 0); }
+function feeNum(v) { const n = num(v); return Number.isFinite(n) && n > 0 ? n : 0; }
 function num(v) { const n = parseFloat(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : NaN; }
 function setStatus(msg) { el.status.textContent = msg; }
 function showNotice(msg) { el.notice.textContent = msg; el.notice.hidden = !msg; }
@@ -303,16 +309,31 @@ function parseTrade(raw) {
       if (m && m.index < coinPos) { coin = sym; coinPos = m.index; }
     }
   }
-  const nums = [...text.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?|\.\d+)\s*(k|m)?(?![a-z])/g)]
+  // A fee is said as "fee 2", "fee of 2 dollars", "with a 2 dollar fee" or "2 fee". It is removed
+  // from the text first, so its number is not read as the amount or the price.
+  let fee = 0;
+  const feeAfter = /\bfees?\s*(?:of\s*)?\$?\s*(\d+(?:\.\d+)?)/;   // "fee 2", "fee of 2 dollars"
+  const feeBefore = /\$?\s*(\d+(?:\.\d+)?)\s*(?:dollars?\s*)?fees?\b/; // "2 dollar fee"
+  const fm = feeAfter.exec(text), fb = fm ? null : feeBefore.exec(text);
+  if (fm) fee = parseFloat(fm[1]);
+  else if (fb) fee = parseFloat(fb[1]);
+  const rest = fm ? text.replace(feeAfter, " ") : fb ? text.replace(feeBefore, " ") : text;
+  const nums = [...rest.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?|\.\d+)\s*(k|m)?(?![a-z])/g)]
     .map((m) => parseFloat(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1));
-  return { coin, qty: nums.length ? nums[0] : null, price: nums.length > 1 ? nums[nums.length - 1] : null, date: dp.date };
+  return { coin, qty: nums.length ? nums[0] : null, price: nums.length > 1 ? nums[nums.length - 1] : null, fee, date: dp.date };
 }
 
 // Splits a spoken or typed note into separate buys. A sentence break, "and", "also", "then" or "plus"
 // starts a new buy. Decimal points (0.5) are kept.
 let staged = [];
 function splitBuys(raw) {
-  const chunks = raw.split(/(?<!\d)\.(?!\d)|[;\n]+|\s+(?:and then|and|also|then|plus)\s+/i).map((s) => s.trim()).filter(Boolean);
+  const pieces = raw.split(/(?<!\d)\.(?!\d)|[;\n]+|\s+(?:and then|and|also|then|plus)\s+/i).map((s) => s.trim()).filter(Boolean);
+  // A piece that only says a fee ("1 dollar fee") belongs to the buy before it.
+  const chunks = [];
+  for (const c of pieces) {
+    if (chunks.length && /^(with\s+)?(a\s+)?(fees?\b|\$?\d[\d.,]*\s*(dollars?\s*)?fees?\b)/i.test(c)) chunks[chunks.length - 1] += " " + c;
+    else chunks.push(c);
+  }
   const complete = [], failed = [];
   for (const c of chunks) {
     const p = parseTrade(c);
@@ -322,7 +343,7 @@ function splitBuys(raw) {
 }
 
 function stageAll(result) {
-  staged = result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, date: p.date || el.when.value || ymd(new Date()) }));
+  staged = result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, fee: p.fee || 0, date: p.date || el.when.value || ymd(new Date()) }));
   el.utter.value = "";
   renderStaged();
   const note = result.failed.length ? ` Couldn't read: ${result.failed.join("; ")}.` : "";
@@ -337,7 +358,7 @@ function renderStaged() {
     const left = document.createElement("div");
     const when = new Date(t.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
     left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
-      text("div", "when", `${when} · ${usdPrecise.format(t.qty * t.price)}`));
+      text("div", "when", `${when} · ${usdPrecise.format(buyCost(t))} total${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}`));
     const rm = text("button", "del", "Remove");
     rm.type = "button";
     rm.addEventListener("click", () => { staged.splice(i, 1); renderStaged(); });
@@ -352,7 +373,7 @@ function saveStaged() {
   const n = staged.length;
   for (const t of staged) {
     trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
-      coin: t.coin, qty: t.qty, price: t.price, at: new Date(t.date + "T12:00:00").toISOString() });
+      coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, at: new Date(t.date + "T12:00:00").toISOString() });
   }
   staged = [];
   renderStaged();
@@ -369,6 +390,7 @@ function readUtter() {
   if (p.coin) el.coin.value = p.coin;
   if (p.qty != null) el.qty.value = String(p.qty);
   if (p.price != null) el.price.value = String(p.price);
+  if (p.fee) el.fee.value = String(p.fee);
   if (p.date) el.when.value = p.date;
   setStatus(p.coin && p.qty != null && p.price != null
     ? "Check the coin, amount and price, then save."
@@ -379,7 +401,7 @@ function readUtter() {
 function updatePreview() {
   const q = num(el.qty.value), p = num(el.price.value);
   const valid = el.coin.value.trim() && q > 0 && p > 0;
-  el.preview.textContent = (q > 0 && p > 0) ? usdPrecise.format(q * p) : "$0.00";
+  el.preview.textContent = (q > 0 && p > 0) ? usdPrecise.format(q * p + feeNum(el.fee.value)) : "$0.00";
   el.save.disabled = !valid;
 }
 
@@ -406,8 +428,9 @@ function save(e) {
   const qty = num(el.qty.value), price = num(el.price.value);
   if (!coin || !(qty > 0) || !(price > 0)) { setStatus("Need a coin, an amount above zero, and a price above zero."); return; }
   const dateStr = el.when.value || ymd(new Date());
-  trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)), coin, qty, price, at: new Date(dateStr + "T12:00:00").toISOString() });
-  el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.when.value = ymd(new Date());
+  const fee = feeNum(el.fee.value);
+  trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)), coin, qty, price, fee, at: new Date(dateStr + "T12:00:00").toISOString() });
+  el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
   updatePreview();
   setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
   changed();
@@ -531,7 +554,7 @@ function summarize(list) {
   const by = {};
   let total = 0;
   for (const t of list) {
-    const cost = t.qty * t.price;
+    const cost = buyCost(t);
     total += cost;
     by[t.coin] ??= { qty: 0, cost: 0 };
     by[t.coin].qty += t.qty;
@@ -594,8 +617,9 @@ function render() {
     li.className = "trade";
     const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
     const left = document.createElement("div");
-    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`), text("div", "when", when));
-    li.append(left, text("div", "cost", usdPrecise.format(t.qty * t.price)));
+    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
+      text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
+    li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
     const del = text("button", "del", "Delete");
     del.type = "button";
     del.addEventListener("click", () => removeTrade(t.id, del));
@@ -691,9 +715,9 @@ function loadBackupSettings() {
 
 // ---- Wiring -----------------------------------------------------------------
 el.entry.addEventListener("submit", save);
-el.clear.addEventListener("click", () => { el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; setStatus(""); updatePreview(); });
+el.clear.addEventListener("click", () => { el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; setStatus(""); updatePreview(); });
 el.read.addEventListener("click", readUtter);
-[el.coin, el.qty, el.price].forEach((i) => i.addEventListener("input", updatePreview));
+[el.coin, el.qty, el.price, el.fee].forEach((i) => i.addEventListener("input", updatePreview));
 el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
 el.refreshPrices.addEventListener("click", loadPrices);
 el.saveAll.addEventListener("click", saveStaged);
