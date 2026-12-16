@@ -95,6 +95,9 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .sizes { display: flex; gap: 6px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
 .sizes button { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; }
 .sizes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.zoom { display: flex; gap: 6px; margin-top: 8px; }
+.zoom button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 10px; padding: 6px 14px; font: inherit; font-size: 15px; cursor: pointer; min-width: 44px; }
+.zoom button:disabled { opacity: 0.4; cursor: default; }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
 .chartBox svg { width: 100%; height: auto; display: block; }
 .chartBox text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -203,6 +206,11 @@ details[open] summary { margin-bottom: 12px; }
   <section class="card" aria-labelledby="chartHead">
     <h2 id="chartHead">Chart</h2>
     <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button type="button" id="zoomOutBtn" aria-label="Zoom out">−</button>
+      <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
+      <button type="button" id="zoomAllBtn">All</button>
+    </div>
     <div class="chartBox" id="chartBox"><p class="fine" id="chartNote">Buy a coin to see its chart.</p></div>
   </section>
 
@@ -289,7 +297,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.7.1</p>
+  <p class="fine" style="text-align:center">Version 0.7.2</p>
 </main>
 
 <script>
@@ -746,7 +754,7 @@ function renderSizes() {
     b.type = "button";
     b.textContent = def.label;
     b.setAttribute("aria-pressed", String(i === chartIdx));
-    b.addEventListener("click", () => { chartIdx = i; renderSizes(); loadChart(); });
+    b.addEventListener("click", () => { chartIdx = i; chartVisible = 0; renderSizes(); loadChart(); });
     el.sizes.append(b);
   });
 }
@@ -758,11 +766,27 @@ function timeLabel(t, def) {
   return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 }
 
-function drawCandles(candles, def) {
-  const W = 360, H = 230, L = 58, R = 8, T = 10, B = 24;
-  const pw = W - L - R, ph = H - T - B;
-  const hi = Math.max(...candles.map((c) => c.high)), lo = Math.min(...candles.map((c) => c.low));
+// Round tick values (1, 2, 2.5 or 5 times a power of ten) that cover lo to hi with about n ticks.
+function niceTicks(lo, hi, n) {
   const span = hi - lo || hi || 1;
+  const raw = span / n;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((st) => st >= raw);
+  const ticks = [];
+  for (let k = Math.ceil(lo / step); k * step <= hi + step * 1e-9; k++) ticks.push(+(k * step).toPrecision(12));
+  return ticks;
+}
+
+// chartVisible is how many of the newest candles are shown; 0 shows all of them (zoom).
+let chartVisible = 0, chartData = null;
+
+function drawCandles(allCandles, def) {
+  const candles = chartVisible > 0 && chartVisible < allCandles.length ? allCandles.slice(-chartVisible) : allCandles;
+  const W = 360, H = 260, L = 62, R = 8, T = 10, B = 24;
+  const pw = W - L - R, ph = H - T - B;
+  const hi0 = Math.max(...candles.map((c) => c.high)), lo0 = Math.min(...candles.map((c) => c.low));
+  const pad = (hi0 - lo0 || hi0 || 1) * 0.04;
+  const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
   const y = (v) => T + (hi - v) / span * ph;
   const step = pw / candles.length;
   const bw = Math.max(1, Math.min(14, step * 0.7));
@@ -772,7 +796,7 @@ function drawCandles(candles, def) {
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", `${def.label} candles`);
   const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
-  for (const v of [hi, (hi + lo) / 2, lo]) {
+  for (const v of niceTicks(lo, hi, 7)) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
     const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
     t.textContent = chartPriceFmt.format(v);
@@ -792,6 +816,22 @@ function drawCandles(candles, def) {
   return svg;
 }
 
+function redrawChart() {
+  if (!chartData) return;
+  el.chartBox.replaceChildren(drawCandles(chartData.candles, chartData.def));
+  el.zoomOut.disabled = chartVisible === 0 || chartVisible >= chartData.candles.length;
+  el.zoomIn.disabled = chartData.candles.length <= 10 || (chartVisible > 0 && chartVisible <= 10);
+}
+
+function zoom(dir) {
+  if (!chartData) return;
+  const total = chartData.candles.length;
+  const cur = chartVisible > 0 ? chartVisible : total;
+  chartVisible = dir < 0 ? Math.max(10, Math.round(cur / 2)) : Math.min(total, cur * 2);
+  if (chartVisible >= total) chartVisible = 0;
+  redrawChart();
+}
+
 async function loadChart(force) {
   const token = ++chartToken;
   const def = CANDLE_SIZES[chartIdx];
@@ -800,8 +840,8 @@ async function loadChart(force) {
   try {
     const raw = await fetchCandles(chartSym, def.base, force);
     if (token !== chartToken) return;
-    const candles = groupCandles(raw, def);
-    el.chartBox.replaceChildren(drawCandles(candles, def));
+    chartData = { candles: groupCandles(raw, def), def };
+    redrawChart();
   } catch (e) {
     if (token !== chartToken) return;
     el.chartBox.replaceChildren(text("p", "fine", `Couldn't load the ${chartSym} chart. Check your connection.`));
@@ -1074,6 +1114,10 @@ render();
 loadBackupSettings();
 setupVoice();
 renderSizes();
+el.zoomOut = $("zoomOutBtn"); el.zoomIn = $("zoomInBtn");
+$("zoomInBtn").addEventListener("click", () => zoom(-1));
+$("zoomOutBtn").addEventListener("click", () => zoom(1));
+$("zoomAllBtn").addEventListener("click", () => { chartVisible = 0; redrawChart(); });
 setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
 if (trades.length) loadPrices();
 </script>
