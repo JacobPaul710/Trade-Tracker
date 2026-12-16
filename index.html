@@ -138,8 +138,7 @@ details[open] summary { margin-bottom: 12px; }
       <span class="big" id="totalUsd">$0.00</span>
     </div>
     <div class="metrics">
-      <div class="metric"><span class="label">Coins held</span><strong id="coinCount">0</strong></div>
-      <div class="metric"><span class="label">Buys logged</span><strong id="tradeCount">0</strong></div>
+      <div class="metric"><span class="label">Total coins held</span><strong id="coinsHeld">0</strong></div>
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label">Unrealized P/L</span><strong id="plUsd">Waiting for prices</strong></div>
     </div>
@@ -236,7 +235,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.1</p>
+  <p class="fine" style="text-align:center">Version 0.6.2</p>
 </main>
 
 <script>
@@ -268,7 +267,7 @@ const $ = (id) => document.getElementById(id);
 const el = {
   mic: $("mic"), micHint: $("micHint"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
-  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
+  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), livePrice: $("livePrice"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
@@ -680,8 +679,7 @@ function render() {
   el.buysSum.textContent = `Buys (${trades.length})`;
   const { by, total } = summarize(trades);
   el.totalUsd.textContent = usd.format(total);
-  el.coinCount.textContent = String(Object.keys(by).length);
-  el.tradeCount.textContent = String(trades.length);
+  el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
   for (const sym of Object.keys(by)) {
@@ -705,8 +703,6 @@ function render() {
     const h = by[sym];
     const row = document.createElement("div");
     row.className = "holding";
-    const name = document.createElement("div");
-    name.append(text("div", "name", sym), text("div", "qty", `${qtyFmt.format(h.qty)} held`));
     const avg = document.createElement("div");
     avg.className = "avg";
     avg.append(usdAvg.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
@@ -716,14 +712,8 @@ function render() {
       ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
       avg.append(ghost);
     }
-    row.append(text("div", "badge", sym.slice(0, 4)), name, avg, text("div", "spent", `${usdPrecise.format(h.cost)} invested`));
-    if (prices[sym]) {
-      const value = h.qty * prices[sym].price;
-      const pl = value - h.cost;
-      const line = text("div", "live " + (pl >= 0 ? "pl-up" : "pl-down"),
-        `Now ${usdPrecise.format(prices[sym].price)} · worth ${usdPrecise.format(value)} · ${signed(pl)} (${((pl / h.cost) * 100).toFixed(1)}%)`);
-      row.append(line);
-    }
+    // The coin card shows only the coin and its average entry price.
+    row.append(text("div", "badge", sym.slice(0, 4)), avg);
     el.holdings.append(row);
   }
 
