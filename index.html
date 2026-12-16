@@ -67,8 +67,10 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg .avg-ghost { color: var(--muted); }
 /* The new average is coloured, with an arrow, for the same six seconds the old one is shown. */
 .holding .avg .arrow { margin-right: 6px; font-size: 12px; }
-.holding .mkt { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; }
-.holding .mkt small { display: block; font-family: Inter, sans-serif; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
+.mkts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.mkts .mi { font-variant-numeric: tabular-nums; }
+.mkts .sym { font-weight: 600; color: var(--ink); }
+.mkts .px { font-family: "IBM Plex Mono", monospace; color: var(--ink); }
 .holding .avg .val { font-weight: 600; }
 .holding .avg .down { color: var(--gain); }
 .holding .avg .up { color: var(--danger); }
@@ -142,6 +144,7 @@ details[open] summary { margin-bottom: 12px; }
     <div>
       <h2 id="totalsHead">Total invested</h2>
       <span class="big" id="totalUsd">$0.00</span>
+      <div class="mkts" id="mktPrices"></div>
     </div>
     <div class="metrics">
       <div class="metric"><span class="label">Total coins held</span><strong id="coinsHeld">0</strong></div>
@@ -240,7 +243,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.6</p>
+  <p class="fine" style="text-align:center">Version 0.6.7</p>
 </main>
 
 <script>
@@ -272,7 +275,7 @@ const $ = (id) => document.getElementById(id);
 const el = {
   mic: $("mic"), micHint: $("micHint"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
-  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"),
+  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktPrices: $("mktPrices"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), livePrice: $("livePrice"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
@@ -687,6 +690,14 @@ function render() {
   const { by, total } = summarize(trades);
   el.totalUsd.textContent = usd.format(total);
   el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
+  // Market price for each coin held, under the total invested.
+  el.mktPrices.replaceChildren();
+  for (const sym of Object.keys(by)) {
+    const item = document.createElement("div");
+    item.className = "mi";
+    item.append(text("span", "sym", sym + " "), text("span", "px", prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting"));
+    el.mktPrices.append(item);
+  }
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
   for (const sym of Object.keys(by)) {
@@ -725,11 +736,8 @@ function render() {
       ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
       avg.append(ghost);
     }
-    // The coin card: the coin, its average entry price, and the market price right now.
-    const mkt = document.createElement("div");
-    mkt.className = "mkt";
-    mkt.append(prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting", text("small", "", "MARKET PRICE"));
-    row.append(text("div", "badge", sym.slice(0, 4)), avg, mkt);
+    // The coin card shows the coin and its average entry price.
+    row.append(text("div", "badge", sym.slice(0, 4)), avg);
     el.holdings.append(row);
   }
 
