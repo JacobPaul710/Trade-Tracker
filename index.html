@@ -228,7 +228,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.6</p>
+  <p class="fine" style="text-align:center">Version 0.5.7</p>
 </main>
 
 <script>
@@ -252,6 +252,8 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 const usdPrecise = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 // Average price per coin shows up to six decimals, like an exchange does.
 const usdAvg = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 });
+// The price you paid per coin, with every digit you entered.
+const usdPaid = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 10 });
 const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
@@ -401,7 +403,7 @@ function renderStaged() {
     li.className = "trade";
     const left = document.createElement("div");
     const when = new Date(t.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
+    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
       text("div", "when", `${when} · ${usdPrecise.format(buyCost(t))} total${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}${prices[t.coin] ? ` · now ${usdPrecise.format(prices[t.coin].price)}` : ""}`));
     const rm = text("button", "del", "Remove");
     rm.type = "button";
@@ -708,7 +710,7 @@ function render() {
     const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
       + (t.timed ? " · " + new Date(t.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "") : "";
     const left = document.createElement("div");
-    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
+    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
       text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
     li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
     const del = text("button", "del", "Delete");
