@@ -250,7 +250,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.18</p>
+  <p class="fine" style="text-align:center">Version 0.6.19</p>
 </main>
 
 <script>
@@ -511,9 +511,9 @@ function showToast(msg) {
 function shortDate(dateStr) {
   return new Date(dateStr + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
-// How much to buy at the market price to bring the average down to within 1% of the market price.
-// Buying at price P moves the average toward P without ever reaching it, so the target is P plus 1%.
-const NEAR_MARKET = 0.01;
+// How much to buy at the market price to bring the average down to within 3% of the market price.
+// Buying at price P moves the average toward P without ever reaching it, so the target is P plus 3%.
+const NEAR_MARKET = 0.03;
 const qtyRound = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const pctFmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function buyToLine(sym, h) {
@@ -523,7 +523,7 @@ function buyToLine(sym, h) {
   const A = h.cost / h.qty;
   if (A <= P) { line.textContent = "Average is below market price, so buying more would raise it."; return line; }
   const T = P * (1 + NEAR_MARKET);
-  if (A <= T) { line.textContent = "Average is already within 1% of market price."; return line; }
+  if (A <= T) { line.textContent = "Average is already within 3% of market price."; return line; }
   const x = h.qty * (A - T) / (T - P);
   // Target average price: the amount to buy on the left, the price to buy it at on the right.
   line.textContent = "";
