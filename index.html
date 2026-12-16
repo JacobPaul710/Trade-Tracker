@@ -304,7 +304,7 @@ function parseDate(text) {
 const SPOKEN_DIGITS = { zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" };
 function normalizeSpoken(t) {
   t = t.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/g, (w) => SPOKEN_DIGITS[w]);
-  t = t.replace(/(\d*)\s*\bpoint\s+((?:\d\s*)+)/g, (_, lead, ds) => (lead || "0") + "." + ds.replace(/\s/g, ""));
+  t = t.replace(/(\d*)\s*\bpoint\s+((?:\d\s*)+)/g, (_, lead, ds) => " " + (lead || "0") + "." + ds.replace(/\s/g, "") + " ");
   return t.replace(/\bpoint\b/g, ".").replace(/\s*\.\s*(?=\d)/g, ".");
 }
 function parseTrade(raw) {
