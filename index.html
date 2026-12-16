@@ -50,7 +50,7 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .big { display: block; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 40px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-top: 6px; line-height: 1.1; }
 .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .metric { background: var(--surface-2); padding: 14px; min-width: 0; }
-.metric strong { display: block; margin-top: 6px; font-family: "IBM Plex Mono", monospace; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.metric strong { display: block; margin-top: 6px; font-family: "IBM Plex Mono", monospace; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .pl-up { color: var(--gain); }
 .pl-down { color: var(--danger); }
 .row-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -149,6 +149,9 @@ details.backup > summary { text-align: center; }
 @keyframes toastPop { 0% { opacity: 0; transform: translate(-50%, 8px); } 8% { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .toast.show { animation-duration: 1s; } }
 
+/* The backup section is a plain footer, not a card. */
+section[aria-labelledby="backupHead"] { background: none; border: 0; box-shadow: none; padding: 0; text-align: center; }
+
 /* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
 @media (min-width: 900px) {
   body { font-size: 17px; }
@@ -158,7 +161,7 @@ details.backup > summary { text-align: center; }
   h1 { font-size: 34px; }
   h2 { font-size: 13px; }
   .big { font-size: 48px; }
-  .metric strong { font-size: 22px; }
+  .metric strong { font-size: 20px; }
   .metric { padding: 18px; }
   .card { padding: 22px; }
   .holding { padding: 16px 0; }
@@ -221,6 +224,8 @@ details[open] summary { margin-bottom: 12px; }
       <div class="indMenu" id="indMenu"></div>
     </details>
     <div class="zoom" role="group" aria-label="Zoom">
+      <button type="button" id="panOlderBtn" aria-label="Earlier">‹</button>
+      <button type="button" id="panNewerBtn" aria-label="Later">›</button>
       <button type="button" id="zoomOutBtn" aria-label="Zoom out">−</button>
       <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
       <button type="button" id="zoomAllBtn">All</button>
@@ -311,7 +316,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.7.7</p>
+  <p class="fine" style="text-align:center">Version 0.7.9</p>
 </main>
 
 <script>
@@ -712,17 +717,17 @@ function setupVoice() {
 // Coinbase gives candles at 1, 5, 15, 60, 360 and 1440 minutes. Other sizes are built from those.
 // Each size says which Coinbase granularity to fetch (base, in seconds) and how to group its candles.
 const CANDLE_SIZES = [
-  { label: "1m", base: 60 },
-  { label: "5m", base: 300 },
-  { label: "15m", base: 900 },
-  { label: "30m", base: 900, bucket: 1800 },
-  { label: "1h", base: 3600 },
-  { label: "2h", base: 3600, bucket: 7200 },
-  { label: "4h", base: 3600, bucket: 14400 },
-  { label: "6h", base: 21600 },
-  { label: "1d", base: 86400 },
-  { label: "1w", base: 86400, bucket: "week" },
-  { label: "1M", base: 86400, bucket: "month" },
+  { label: "1m", base: 60, days: 1 },
+  { label: "5m", base: 300, days: 5 },
+  { label: "15m", base: 900, days: 15 },
+  { label: "30m", base: 900, bucket: 1800, days: 30 },
+  { label: "1h", base: 3600, days: 120 },
+  { label: "2h", base: 3600, bucket: 7200, days: 180 },
+  { label: "4h", base: 3600, bucket: 14400, days: 180 },
+  { label: "6h", base: 21600, days: 365 },
+  { label: "1d", base: 86400, days: 730 },
+  { label: "1w", base: 86400, bucket: "week", days: 1826 },
+  { label: "1M", base: 86400, bucket: "month", days: 3652 },
 ];
 const CANDLE_TTL = 60000;
 let chartSym = "", chartIdx = 4, chartToken = 0;
@@ -749,19 +754,47 @@ function groupCandles(raw, def) {
   return [...out.values()];
 }
 
-async function fetchCandles(sym, base, force) {
-  const key = sym + ":" + base;
-  const hit = candleCache[key];
-  if (!force && hit && Date.now() - hit.at < CANDLE_TTL) return hit.raw;
-  const r = await fetch(`https://api.exchange.coinbase.com/products/${sym}-USD/candles?granularity=${base}`);
+// Coinbase returns at most 300 candles per request, newest first. Older history is fetched in pages.
+async function coinbaseCandles(sym, base, startSec, endSec) {
+  const q = `granularity=${base}&start=${new Date(startSec * 1000).toISOString()}&end=${new Date(endSec * 1000).toISOString()}`;
+  const r = await fetch(`https://api.exchange.coinbase.com/products/${sym}-USD/candles?${q}`);
   if (!r.ok) throw new Error("candles " + r.status);
   const raw = await r.json();
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error("no candles");
-  candleCache[key] = { at: Date.now(), raw };
+  if (!Array.isArray(raw)) throw new Error("bad candles");
   return raw;
 }
+function mergeRows(a, b) {
+  const m = new Map();
+  for (const row of [...a, ...b]) m.set(row[0], row);
+  return [...m.values()].sort((x, y) => y[0] - x[0]);
+}
+async function fetchCandles(sym, def, force) {
+  const key = sym + ":" + def.base + ":" + def.days;
+  const hit = candleCache[key];
+  if (hit && !force && Date.now() - hit.at < CANDLE_TTL) return hit.raw;
+  const nowSec = Date.now() / 1000;
+  if (hit) {
+    // A refresh only needs the newest candles, not the whole history again.
+    hit.raw = mergeRows(hit.raw, await coinbaseCandles(sym, def.base, nowSec - 300 * def.base, nowSec));
+    hit.at = Date.now();
+    return hit.raw;
+  }
+  const need = Math.ceil(def.days * 86400 / def.base);
+  let rows = [], end = nowSec, got = 0;
+  while (got < need) {
+    const from = end - 300 * def.base;
+    const part = await coinbaseCandles(sym, def.base, from, end);
+    if (!part.length) break;
+    rows = mergeRows(rows, part);
+    got += part.length;
+    end = from;
+    if (part.length < 300) break;
+  }
+  if (!rows.length) throw new Error("no candles");
+  candleCache[key] = { at: Date.now(), raw: rows };
+  return rows;
+}
 
-// The candle size is a dropdown: the button shows the current size, and opening it lists all of them.
 function renderSizes() {
   el.sizes.replaceChildren();
   const det = document.createElement("details");
@@ -776,7 +809,7 @@ function renderSizes() {
     b.type = "button";
     b.textContent = def.label;
     b.setAttribute("aria-pressed", String(i === chartIdx));
-    b.addEventListener("click", () => { chartIdx = i; chartVisible = 0; renderSizes(); loadChart(); });
+    b.addEventListener("click", () => { chartIdx = i; chartVisible = DEFAULT_VISIBLE; chartEnd = 0; renderSizes(); loadChart(); });
     list.append(b);
   });
   det.append(list);
@@ -850,15 +883,19 @@ function indicatorLines(key, closes) {
   return [];
 }
 
-// chartVisible is how many of the newest candles are shown; 0 shows all of them (zoom).
-let chartVisible = 0, chartData = null;
+// The chart shows chartVisible candles. chartEnd is how many candles back from the newest the window ends.
+const DEFAULT_VISIBLE = 120;
+let chartVisible = DEFAULT_VISIBLE, chartEnd = 0, chartData = null;
 
 function drawCandles(allCandles, def) {
-  const offset = chartVisible > 0 && chartVisible < allCandles.length ? allCandles.length - chartVisible : 0;
-  const candles = allCandles.slice(offset);
+  const total = allCandles.length;
+  const endIdx = total - Math.min(chartEnd, Math.max(0, total - 1));
+  const startIdx = Math.max(0, endIdx - Math.min(chartVisible, total));
+  const offset = startIdx;
+  const candles = allCandles.slice(startIdx, endIdx);
   const closes = allCandles.map((c) => c.close);
   const lines = [];
-  for (const ind of INDICATORS) if (activeInd[ind.key]) for (const ln of indicatorLines(ind.key, closes)) lines.push({ ...ln, values: ln.values.slice(offset) });
+  for (const ind of INDICATORS) if (activeInd[ind.key]) for (const ln of indicatorLines(ind.key, closes)) lines.push({ ...ln, values: ln.values.slice(startIdx, endIdx) });
   const W = 360, H = 260, L = 62, R = 8, T = 10, B = 24;
   const pw = W - L - R, ph = H - T - B;
   const extra = lines.flatMap((ln) => ln.values.filter((v) => v !== null));
@@ -919,17 +956,33 @@ function buildIndicatorMenu() {
 
 function redrawChart() {
   if (!chartData) return;
+  const total = chartData.candles.length;
+  const vis = Math.min(chartVisible, total);
+  const endIdx = total - Math.min(chartEnd, total - 1);
   el.chartBox.replaceChildren(drawCandles(chartData.candles, chartData.def));
-  el.zoomOut.disabled = chartVisible === 0 || chartVisible >= chartData.candles.length;
-  el.zoomIn.disabled = chartData.candles.length <= 10 || (chartVisible > 0 && chartVisible <= 10);
+  el.zoomOut.disabled = vis >= total;
+  el.zoomIn.disabled = vis <= 10;
+  el.panOlder.disabled = endIdx - vis <= 0;
+  el.panNewer.disabled = chartEnd === 0;
 }
 
+// Zoom in shows fewer candles, zoom out shows more.
 function zoom(dir) {
   if (!chartData) return;
   const total = chartData.candles.length;
-  const cur = chartVisible > 0 ? chartVisible : total;
+  const cur = Math.min(chartVisible, total);
   chartVisible = dir < 0 ? Math.max(10, Math.round(cur / 2)) : Math.min(total, cur * 2);
-  if (chartVisible >= total) chartVisible = 0;
+  chartEnd = Math.min(chartEnd, Math.max(0, total - chartVisible));
+  redrawChart();
+}
+
+// Pan moves the window back in time (dir -1) or forward toward the newest candles (dir 1).
+function pan(dir) {
+  if (!chartData) return;
+  const total = chartData.candles.length;
+  const step = Math.max(1, Math.round(Math.min(chartVisible, total) / 2));
+  const maxEnd = Math.max(0, total - Math.min(chartVisible, total));
+  chartEnd = dir < 0 ? Math.min(maxEnd, chartEnd + step) : Math.max(0, chartEnd - step);
   redrawChart();
 }
 
@@ -939,7 +992,7 @@ async function loadChart(force) {
   if (!chartSym) { el.chartBox.replaceChildren(text("p", "fine", "Buy a coin to see its chart.")); return; }
   if (!el.chartBox.querySelector("svg")) el.chartBox.replaceChildren(text("p", "fine", "Loading chart…"));
   try {
-    const raw = await fetchCandles(chartSym, def.base, force);
+    const raw = await fetchCandles(chartSym, def, force);
     if (token !== chartToken) return;
     chartData = { candles: groupCandles(raw, def), def };
     redrawChart();
@@ -1030,7 +1083,7 @@ function render() {
   const latest = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""))[0];
   const sym = latest ? latest.coin : "";
   el.mktLabel.textContent = sym ? `Market price · ${sym}` : "Market price";
-  el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting for prices";
+  el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting…";
   if (sym !== chartSym) { chartSym = sym; loadChart(); }
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
@@ -1043,8 +1096,8 @@ function render() {
     el.plUsd.textContent = signed(pl);
     el.plUsd.className = pl >= 0 ? "pl-up" : "pl-down";
   } else {
-    el.marketUsd.textContent = trades.length ? "Waiting for prices" : "$0.00";
-    el.plUsd.textContent = trades.length ? "Waiting for prices" : "$0.00";
+    el.marketUsd.textContent = trades.length ? "Waiting…" : "$0.00";
+    el.plUsd.textContent = trades.length ? "Waiting…" : "$0.00";
     el.plUsd.className = "";
   }
 
@@ -1217,10 +1270,12 @@ setupVoice();
 renderSizes();
 el.indMenu = $("indMenu");
 buildIndicatorMenu();
-el.zoomOut = $("zoomOutBtn"); el.zoomIn = $("zoomInBtn");
+el.zoomOut = $("zoomOutBtn"); el.zoomIn = $("zoomInBtn"); el.panOlder = $("panOlderBtn"); el.panNewer = $("panNewerBtn");
+$("panOlderBtn").addEventListener("click", () => pan(-1));
+$("panNewerBtn").addEventListener("click", () => pan(1));
 $("zoomInBtn").addEventListener("click", () => zoom(-1));
 $("zoomOutBtn").addEventListener("click", () => zoom(1));
-$("zoomAllBtn").addEventListener("click", () => { chartVisible = 0; redrawChart(); });
+$("zoomAllBtn").addEventListener("click", () => { if (chartData) chartVisible = chartData.candles.length; chartEnd = 0; redrawChart(); });
 setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
 if (trades.length) loadPrices();
 </script>
