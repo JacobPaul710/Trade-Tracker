@@ -249,7 +249,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.16</p>
+  <p class="fine" style="text-align:center">Version 0.6.17</p>
 </main>
 
 <script>
@@ -529,7 +529,7 @@ function buyToLine(sym, h) {
   line.append(text("small", "", "TARGET AVERAGE PRICE"));
   const row = document.createElement("div");
   row.className = "buyto-row";
-  row.append(text("span", "", `Buy ${qtyRound.format(x)} ${sym}`), text("span", "", `at ${usdAvg.format(P)}`));
+  row.append(text("span", "", `${qtyRound.format(x)} ${sym}`), text("span", "", usdAvg.format(P)));
   line.append(row);
   return line;
 }
