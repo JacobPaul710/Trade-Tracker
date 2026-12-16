@@ -222,7 +222,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.0</p>
+  <p class="fine" style="text-align:center">Version 0.5.1</p>
 </main>
 
 <script>
@@ -656,7 +656,7 @@ function render() {
   }
 
   el.trades.replaceChildren();
-  const sorted = [...trades].sort((a, b) => (a.at || "").localeCompare(b.at || "") || (a.made || "").localeCompare(b.made || ""));
+  const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""));
   if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
   for (const t of sorted) {
     const li = document.createElement("li");
