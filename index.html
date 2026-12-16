@@ -357,8 +357,8 @@ function setupVoice() {
   const rec = new SR();
   rec.lang = "en-US";
   rec.interimResults = true;
-  rec.continuous = false;
-  let base = "", on = false;
+  rec.continuous = true;
+  let base = "", on = false, wantOn = false;
   const setMic = (v) => {
     on = v;
     el.mic.textContent = v ? "Stop" : "Tap to talk";
@@ -375,15 +375,25 @@ function setupVoice() {
     base = finalText;
     el.utter.value = (finalText + " " + interim).trim();
   };
-  rec.onend = () => { setMic(false); if (el.utter.value.trim()) readUtter(); };
-  rec.onerror = (ev) => {
+  // The mic keeps listening until the user taps Stop. Browsers end a session on their own after silence,
+  // so restart it while the user still wants it on.
+  rec.onend = () => {
+    if (wantOn) { try { rec.start(); return; } catch (e) { wantOn = false; } }
     setMic(false);
-    el.micHint.textContent = ev.error === "not-allowed" ? "Mic access is off. Type the buy instead." : "Couldn't hear that. Try again, or type the buy.";
+    if (el.utter.value.trim()) readUtter();
+  };
+  rec.onerror = (ev) => {
+    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+      wantOn = false;
+      setMic(false);
+      el.micHint.textContent = "Mic access is off. Type the buy instead.";
+    }
   };
   el.mic.addEventListener("click", () => {
-    if (on) { rec.stop(); return; }
+    if (on) { wantOn = false; rec.stop(); return; }
     base = "";
-    try { rec.start(); setMic(true); } catch (e) { el.micHint.textContent = "Couldn't start the mic. Type the buy instead."; }
+    wantOn = true;
+    try { rec.start(); setMic(true); } catch (e) { wantOn = false; el.micHint.textContent = "Couldn't start the mic. Type the buy instead."; }
   });
 }
 
