@@ -134,6 +134,33 @@ details.backup > summary { text-align: center; }
 .toast.show { animation: toastPop 1s ease-out forwards; }
 @keyframes toastPop { 0% { opacity: 0; transform: translate(-50%, 8px); } 8% { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .toast.show { animation-duration: 1s; } }
+
+/* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
+@media (min-width: 900px) {
+  body { font-size: 17px; }
+  .wrap { max-width: 1440px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; padding-block: 20px 24px; }
+  .wrap > .header { grid-column: 1 / -1; grid-row: 1; }
+  .wrap > p.fine:last-child { grid-column: 1 / -1; grid-row: 5; text-align: center; }
+  .sizes { flex-wrap: wrap; overflow: visible; }
+  h1 { font-size: 34px; }
+  h2 { font-size: 13px; }
+  .big { font-size: 48px; }
+  .metric strong { font-size: 22px; }
+  .metric { padding: 18px; }
+  .card { padding: 22px; }
+  .holding { padding: 16px 0; }
+  .holding .avg { font-size: 20px; }
+  .holding .buyto { font-size: 15px; }
+  .holding .buyto .buyto-row { font-size: 18px; }
+  .sizes button { font-size: 15px; padding: 8px 13px; }
+  section[aria-labelledby="totalsHead"] { grid-column: 1; grid-row: 2; }
+  section[aria-labelledby="holdHead"] { grid-column: 1; grid-row: 3; }
+  section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 2 / span 2; }
+  section[aria-labelledby="addHead"] { grid-column: 3; grid-row: 2; }
+  section[aria-labelledby="histHead"] { grid-column: 3; grid-row: 3; }
+  section[aria-labelledby="backupHead"] { grid-column: 1 / -1; grid-row: 4; }
+}
+
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
 details summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
@@ -262,7 +289,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.7.0</p>
+  <p class="fine" style="text-align:center">Version 0.7.1</p>
 </main>
 
 <script>
