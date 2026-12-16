@@ -141,7 +141,7 @@ details.backup > summary { text-align: center; }
 /* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
 @media (min-width: 900px) {
   body { font-size: 17px; }
-  .wrap { max-width: 1440px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; padding-block: 20px 24px; }
+  .wrap { max-width: 1440px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-block: 20px 24px; }
   .wrap > .header { grid-column: 1 / -1; grid-row: 1; }
   .wrap > p.fine:last-child { grid-column: 1 / -1; grid-row: 5; text-align: center; }
   .sizes { flex-wrap: wrap; overflow: visible; }
@@ -157,11 +157,11 @@ details.backup > summary { text-align: center; }
   .holding .buyto .buyto-row { font-size: 18px; }
   .sizes button { font-size: 15px; padding: 8px 13px; }
   section[aria-labelledby="totalsHead"] { grid-column: 1; grid-row: 2; }
-  section[aria-labelledby="holdHead"] { grid-column: 1; grid-row: 3; }
+  section[aria-labelledby="holdHead"] { grid-column: 1; grid-row: 3; margin-top: -16px; }
   section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 2 / span 2; }
   section[aria-labelledby="addHead"] { grid-column: 3; grid-row: 2; }
   section[aria-labelledby="histHead"] { grid-column: 3; grid-row: 3; }
-  section[aria-labelledby="backupHead"] { grid-column: 1 / -1; grid-row: 4; }
+  section[aria-labelledby="backupHead"] { grid-column: 1 / -1; grid-row: 4; justify-self: center; width: fit-content; min-width: 0; }
 }
 
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
@@ -297,7 +297,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.7.2</p>
+  <p class="fine" style="text-align:center">Version 0.7.4</p>
 </main>
 
 <script>
