@@ -117,10 +117,11 @@ textarea { resize: vertical; min-height: 68px; }
 .trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
 .trade .del { grid-column: 2; justify-self: end; font: inherit; font-size: 12px; font-weight: 500; color: var(--danger); background: none; border: 0; padding: 4px 0; cursor: pointer; }
 .empty { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
-details.buys > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; padding: 4px 0; }
+details.buys > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; padding: 4px 0; text-align: center; position: relative; }
 details.buys > summary::-webkit-details-marker { display: none; }
-details.buys > summary::after { content: "▾"; float: right; color: var(--muted); }
+details.buys > summary::after { content: "▾"; position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); }
 details.buys[open] > summary::after { content: "▴"; }
+details.backup > summary { text-align: center; }
 /* A quick confirmation after a save: shows for about half a second, then goes. */
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600; text-align: center; pointer-events: none; opacity: 0; }
 .toast.show { animation: toastPop 1s ease-out forwards; }
@@ -227,7 +228,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <section class="card" aria-labelledby="backupHead">
-    <details id="backupBox">
+    <details id="backupBox" class="backup">
       <summary id="backupHead">Automatic backup to GitHub</summary>
       <p class="fine">Every change is copied to a private file in your own GitHub repo. If you lose your phone data, use Restore to load it back. Only this phone holds the access token.</p>
       <div class="fields">
@@ -248,7 +249,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.15</p>
+  <p class="fine" style="text-align:center">Version 0.6.16</p>
 </main>
 
 <script>
