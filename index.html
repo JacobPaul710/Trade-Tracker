@@ -63,11 +63,11 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .qty { color: var(--muted); font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
 .holding .avg { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; position: relative; }
 /* The old average floats up and fades when a buy changes it. Green if it went down, red if it went up. */
-.holding .avg .avg-ghost { position: absolute; right: 0; top: 0; pointer-events: none; font-weight: 600; white-space: nowrap; animation: floatAway 6s linear forwards; }
+.holding .avg .avg-ghost { position: absolute; right: 0; top: -24px; pointer-events: none; font-weight: 600; font-size: 13px; white-space: nowrap; animation: floatAway 6s linear forwards; }
 .holding .avg .avg-ghost.down { color: var(--gain); }
 .holding .avg .avg-ghost.up { color: var(--danger); }
-/* Sits on top of the new average for five seconds, then floats up and fades over the last second. */
-@keyframes floatAway { 0%, 83% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-40px); opacity: 0; } }
+/* Sits in the row above the new average for five seconds, then floats up and fades over the last second. */
+@keyframes floatAway { 0%, 83% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .holding .avg .avg-ghost { animation: none; opacity: 0; } }
 .holding .avg small { display: block; font-family: Inter, sans-serif; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
 .holding .spent { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
@@ -229,7 +229,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.8</p>
+  <p class="fine" style="text-align:center">Version 0.5.9</p>
 </main>
 
 <script>
