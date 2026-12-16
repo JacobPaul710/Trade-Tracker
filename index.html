@@ -67,6 +67,7 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg .avg-ghost { color: var(--muted); }
 /* The new average is coloured, with an arrow, for the same six seconds the old one is shown. */
 .holding .avg .arrow { margin-right: 6px; font-size: 12px; }
+.holding .buyto { grid-column: 1 / -1; font-size: 13px; color: var(--muted); padding-top: 6px; }
 .mkts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
 .mkts .mi { font-variant-numeric: tabular-nums; }
 .mkts .sym { font-weight: 600; color: var(--ink); }
@@ -194,7 +195,6 @@ details[open] summary { margin-bottom: 12px; }
         </label>
       </div>
       <p class="preview"><span>Total paid</span><b id="preview">$0.00</b></p>
-      <p class="fine" id="livePrice" hidden></p>
       <div class="actions">
         <button class="btn primary" id="save" type="submit" disabled>Save buy</button>
         <button class="btn ghost" id="clear" type="button">Clear</button>
@@ -243,7 +243,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.8</p>
+  <p class="fine" style="text-align:center">Version 0.6.9</p>
 </main>
 
 <script>
@@ -278,7 +278,7 @@ const el = {
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
-  when: $("when"), livePrice: $("livePrice"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
+  when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
   bkForget: $("bkForget"), bkState: $("bkState")
 };
@@ -456,7 +456,7 @@ function readUtter() {
   if (p.fee) el.fee.value = String(p.fee);
   if (p.date) el.when.value = p.date;
   setStatus(p.coin && p.qty != null && p.price != null
-    ? "Check the coin, amount and price, then save."
+    ? ""
     : "Couldn't find all three. Fill in what's missing.");
   updatePreview();
 }
@@ -470,17 +470,6 @@ function updatePreview() {
   // Fetches the live price of a coin typed into the form, once per coin.
   const sym = el.coin.value.trim().toUpperCase();
   if (sym && !prices[sym] && !priceAsked.has(sym) && GECKO_IDS[sym]) { priceAsked.add(sym); loadPrices([sym]); }
-  updateLivePrice();
-}
-
-// Shows the current price of the coin in the form, under the total.
-function updateLivePrice() {
-  const sym = el.coin.value.trim().toUpperCase();
-  if (!sym) { el.livePrice.hidden = true; return; }
-  el.livePrice.hidden = false;
-  el.livePrice.textContent = prices[sym]
-    ? `Current price of ${sym}: ${usdPrecise.format(prices[sym].price)}`
-    : `No live price for ${sym} yet.`;
 }
 
 // ---- Local storage (this phone) ---------------------------------------------
@@ -507,6 +496,23 @@ function showToast(msg) {
 function shortDate(dateStr) {
   return new Date(dateStr + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
+// How much to buy at the market price to bring the average down to within 1% of the market price.
+// Buying at price P moves the average toward P without ever reaching it, so the target is P plus 1%.
+const NEAR_MARKET = 0.01;
+const qtyRound = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+function buyToLine(sym, h) {
+  const line = text("div", "buyto", "");
+  const P = prices[sym]?.price;
+  if (!(P > 0)) { line.textContent = "Waiting for the market price."; return line; }
+  const A = h.cost / h.qty;
+  if (A <= P) { line.textContent = "Average is below market price, so buying more would raise it."; return line; }
+  const T = P * (1 + NEAR_MARKET);
+  if (A <= T) { line.textContent = "Average is already within 1% of market price."; return line; }
+  const x = h.qty * (A - T) / (T - P);
+  line.textContent = `Buy ${qtyRound.format(x)} ${sym} at ${usdAvg.format(P)} to bring your average to ${usdAvg.format(T)}, within 1% of market.`;
+  return line;
+}
+
 // The average price per coin for every coin held, as it is right now.
 function averages() {
   const { by } = summarize(trades);
@@ -685,7 +691,6 @@ function summarize(list) {
 function text(tag, cls, s) { const n = document.createElement(tag); if (cls) n.className = cls; n.textContent = s; return n; }
 
 function render() {
-  updateLivePrice();
   el.buysSum.textContent = `Buys (${trades.length})`;
   const { by, total } = summarize(trades);
   el.totalUsd.textContent = usd.format(total);
@@ -734,7 +739,7 @@ function render() {
       avg.append(ghost);
     }
     // The coin card shows the logo, the coin's name, and the average entry price.
-    row.append(text("div", "badge", sym.slice(0, 4)), text("div", "name", sym), avg);
+    row.append(text("div", "badge", sym.slice(0, 4)), text("div", "name", sym), avg, buyToLine(sym, h));
     el.holdings.append(row);
   }
 
