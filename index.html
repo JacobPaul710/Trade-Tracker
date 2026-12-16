@@ -221,7 +221,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.4.0</p>
+  <p class="fine" style="text-align:center">Version 0.4.1</p>
 </main>
 
 <script>
@@ -301,7 +301,7 @@ function parseDate(text) {
 
 function parseTrade(raw) {
   const dp = parseDate(raw.toLowerCase());
-  const text = dp.rest;
+  let text = dp.rest.replace(/,/g, "").replace(/\bpoint\b/g, ".").replace(/\s*\.\s*(?=\d)/g, ".");
   let coin = "", coinPos = Infinity;
   for (const [sym, words] of Object.entries(COINS)) {
     for (const w of words) {
@@ -309,18 +309,40 @@ function parseTrade(raw) {
       if (m && m.index < coinPos) { coin = sym; coinPos = m.index; }
     }
   }
-  // A fee is said as "fee 2", "fee of 2 dollars", "with a 2 dollar fee" or "2 fee". It is removed
-  // from the text first, so its number is not read as the amount or the price.
+  // A number, optionally with k or m, and optionally with "cents" or "dollars" after it.
+  const NUM = "(\\d*\\.?\\d+)(?:\\s*(k|m)(?![a-z]))?\\s*(cents?|dollars?|bucks)?";
+  // "44 cents" is 0.44 and "2k" is 2000.
+  const toUsd = (n, mult, unit) => {
+    let v = parseFloat(n) * (mult === "k" ? 1e3 : mult === "m" ? 1e6 : 1);
+    if (unit && unit.startsWith("cent")) v /= 100;
+    return v;
+  };
+  // The fee is said as "fee 2", "fee is 44 cents" or "2 dollar fee". It is taken out first, so its
+  // number is never read as the amount or the price.
   let fee = 0;
-  const feeAfter = /\bfees?\s*(?:of\s*)?\$?\s*(\d+(?:\.\d+)?)/;   // "fee 2", "fee of 2 dollars"
-  const feeBefore = /\$?\s*(\d+(?:\.\d+)?)\s*(?:dollars?\s*)?fees?\b/; // "2 dollar fee"
-  const fm = feeAfter.exec(text), fb = fm ? null : feeBefore.exec(text);
-  if (fm) fee = parseFloat(fm[1]);
-  else if (fb) fee = parseFloat(fb[1]);
-  const rest = fm ? text.replace(feeAfter, " ") : fb ? text.replace(feeBefore, " ") : text;
-  const nums = [...rest.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?|\.\d+)\s*(k|m)?(?![a-z])/g)]
-    .map((m) => parseFloat(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1));
-  return { coin, qty: nums.length ? nums[0] : null, price: nums.length > 1 ? nums[nums.length - 1] : null, fee, date: dp.date };
+  const fa = new RegExp("\\bfees?\\s*(?:of\\s*|is\\s*|was\\s*)?\\$?\\s*" + NUM).exec(text);
+  const fb = fa ? null : new RegExp("\\$?\\s*" + NUM + "\\s*fees?\\b").exec(text);
+  const fm = fa || fb;
+  if (fm) {
+    fee = toUsd(fm[1], fm[2], fm[3]);
+    text = text.slice(0, fm.index) + " " + text.slice(fm.index + fm[0].length);
+  }
+  // Each number in the note, with the words around it. A price is said after "at", "for" or "@",
+  // or has a dollar sign, "cents" or "per coin". An amount sits next to the coin name or after "bought".
+  const coinWords = Object.values(COINS).flat().join("|");
+  const found = [...text.matchAll(new RegExp("(\\$)?\\s*" + NUM, "g"))].map((m) => {
+    const before = text.slice(Math.max(0, m.index - 12), m.index);
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24);
+    const isPrice = !!m[1] || /(\bat|\bfor|@|\bprice|\bper|\beach|\ba)\s*$/.test(before)
+      || (!!m[4] && m[4].startsWith("cent")) || (!!m[4] && m[4].startsWith("dollar"))
+      || /^\s*(per|each)\b|^\s*a\s+coin/.test(after);
+    const isQty = new RegExp("^\\s*(of\\s+)?(" + coinWords + ")\\b").test(after) || /(bought|buy|buying|got|sold)\s*$/.test(before);
+    return { value: toUsd(m[2], m[3], m[4]), isPrice, isQty };
+  });
+  const qtyF = found.find((f) => f.isQty && !f.isPrice) || found.find((f) => !f.isPrice) || null;
+  const others = found.filter((f) => f !== qtyF);
+  const priceF = others.filter((f) => f.isPrice).pop() || others[others.length - 1] || null;
+  return { coin, qty: qtyF ? qtyF.value : null, price: priceF ? priceF.value : null, fee, date: dp.date };
 }
 
 // Splits a spoken or typed note into separate buys. A sentence break, "and", "also", "then" or "plus"
