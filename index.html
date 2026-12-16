@@ -170,7 +170,6 @@ details[open] summary { margin-bottom: 12px; }
       <textarea id="utter" rows="2" placeholder="I bought 0.5 bitcoin for 60,000 dollars"></textarea>
     </label>
     <div class="actions">
-      <button class="btn ghost" id="read" type="button">Fill in from text</button>
     </div>
 
     <form id="entry" novalidate>
@@ -241,7 +240,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.4</p>
+  <p class="fine" style="text-align:center">Version 0.6.5</p>
 </main>
 
 <script>
@@ -271,7 +270,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
@@ -842,7 +841,6 @@ function loadBackupSettings() {
 // ---- Wiring -----------------------------------------------------------------
 el.entry.addEventListener("submit", save);
 el.clear.addEventListener("click", () => { el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; setStatus(""); updatePreview(); });
-el.read.addEventListener("click", readUtter);
 [el.coin, el.qty, el.price, el.fee].forEach((i) => i.addEventListener("input", updatePreview));
 el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
 el.saveAll.addEventListener("click", saveStaged);
