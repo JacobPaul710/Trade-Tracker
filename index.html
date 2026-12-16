@@ -87,10 +87,10 @@ input.num { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabul
 textarea { resize: vertical; min-height: 68px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
 .fields .wide { grid-column: 1 / -1; }
-.preview { margin: 14px 0 0; font-size: 14px; color: var(--muted); display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 1px solid var(--line); }
+.preview { margin: 14px 0 0; font-size: 14px; color: var(--muted); display: flex; justify-content: center; align-items: baseline; gap: 10px; text-align: center; padding-top: 12px; border-top: 1px solid var(--line); }
 .preview b { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 500; }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
-.btn { font: inherit; font-weight: 600; font-size: 15px; border-radius: 12px; padding: 12px 18px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; transition: opacity 0.15s, transform 0.05s; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; justify-content: center; }
+.btn { font: inherit; font-weight: 600; font-size: 15px; text-align: center; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; padding: 12px 18px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; transition: opacity 0.15s, transform 0.05s; }
 .btn:active { transform: scale(0.98); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .btn.ghost { background: transparent; }
@@ -104,6 +104,15 @@ textarea { resize: vertical; min-height: 68px; }
 .trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
 .trade .del { grid-column: 2; justify-self: end; font: inherit; font-size: 12px; font-weight: 500; color: var(--danger); background: none; border: 0; padding: 4px 0; cursor: pointer; }
 .empty { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
+details.buys > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; padding: 4px 0; }
+details.buys > summary::-webkit-details-marker { display: none; }
+details.buys > summary::after { content: "▾"; float: right; color: var(--muted); }
+details.buys[open] > summary::after { content: "▴"; }
+/* A quick confirmation after a save: shows for about half a second, then goes. */
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600; text-align: center; pointer-events: none; opacity: 0; }
+.toast.show { animation: toastPop 0.6s ease-out forwards; }
+@keyframes toastPop { 0% { opacity: 0; transform: translate(-50%, 8px); } 15% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast.show { animation-duration: 0.6s; } }
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
 details summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
@@ -114,6 +123,7 @@ details[open] summary { margin-bottom: 12px; }
 </style>
 </head>
 <body>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <main class="wrap">
   <header class="header">
     <div>
@@ -198,8 +208,10 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <section class="card" aria-labelledby="histHead">
-    <h2 id="histHead">Buys</h2>
-    <ul class="trades" id="trades"></ul>
+    <details class="buys" id="buysBox">
+      <summary id="buysSum">Buys</summary>
+      <ul class="trades" id="trades"></ul>
+    </details>
   </section>
 
   <section class="card" aria-labelledby="backupHead">
@@ -224,7 +236,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.0</p>
+  <p class="fine" style="text-align:center">Version 0.6.1</p>
 </main>
 
 <script>
@@ -254,7 +266,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
@@ -420,6 +432,7 @@ function saveStaged() {
   staged = [];
   renderStaged();
   setStatus(`Saved ${n} buy${n === 1 ? "" : "s"}.`);
+  showToast(`${n} buy${n === 1 ? "" : "s"} saved`);
   changed();
   floatOldAverages(before);
   loadPrices();
@@ -474,6 +487,19 @@ function saveLocal() {
 }
 
 // ---- Adding and deleting ----------------------------------------------------
+// Shows a short confirmation for about half a second.
+let toastTimer = null;
+function showToast(msg) {
+  el.toast.textContent = msg;
+  el.toast.classList.remove("show");
+  void el.toast.offsetWidth;
+  el.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.remove("show"), 650);
+}
+function shortDate(dateStr) {
+  return new Date(dateStr + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 // The average price per coin for every coin held, as it is right now.
 function averages() {
   const { by } = summarize(trades);
@@ -517,6 +543,7 @@ function save(e) {
   el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
   updatePreview();
   setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
+  showToast(`Buy saved: ${qtyFmt.format(qty)} ${coin} · ${shortDate(dateStr)}`);
   changed();
   floatOldAverages(before);
   if (!prices[coin]) loadPrices();
@@ -624,7 +651,7 @@ async function loadPrices(extra = []) {
     el.liveBadge.classList.remove("off");
     el.liveText.textContent = "Live · " + time;
   } else {
-    priceNote = "Couldn't reach live prices. Check your connection. Prices retry every minute.";
+    priceNote = "Couldn't reach live prices. Check your connection. Prices retry in a few seconds.";
     el.liveBadge.classList.add("off");
     el.liveText.textContent = "Prices off";
   }
@@ -650,6 +677,7 @@ function text(tag, cls, s) { const n = document.createElement(tag); if (cls) n.c
 
 function render() {
   updateLivePrice();
+  el.buysSum.textContent = `Buys (${trades.length})`;
   const { by, total } = summarize(trades);
   el.totalUsd.textContent = usd.format(total);
   el.coinCount.textContent = String(Object.keys(by).length);
@@ -683,7 +711,11 @@ function render() {
     avg.className = "avg";
     avg.append(usdAvg.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
     const f = floats[sym];
-    if (f && f.until > Date.now()) avg.append(text("span", "avg-ghost " + f.cls, f.text));
+    if (f && f.until > Date.now()) {
+      const ghost = text("span", "avg-ghost " + f.cls, f.text);
+      ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
+      avg.append(ghost);
+    }
     row.append(text("div", "badge", sym.slice(0, 4)), name, avg, text("div", "spent", `${usdPrecise.format(h.cost)} invested`));
     if (prices[sym]) {
       const value = h.qty * prices[sym].price;
@@ -826,7 +858,7 @@ el.bkForget.addEventListener("click", () => {
 
 // Keep prices fresh while the page is open, and back up when the phone goes to the background.
 document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(backupTimer); if (readSettings()?.token) backupNow(); } });
-setInterval(() => { if (!document.hidden && trades.length) loadPrices(); }, 60000);
+setInterval(() => { if (!document.hidden && trades.length) loadPrices(); }, 5000);
 
 el.when.value = ymd(new Date());
 loadLocal();
