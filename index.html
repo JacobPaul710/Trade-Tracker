@@ -222,7 +222,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.3</p>
+  <p class="fine" style="text-align:center">Version 0.5.4</p>
 </main>
 
 <script>
@@ -244,6 +244,8 @@ const SETTINGS_KEY = "costbasis.backup.v1";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const usdPrecise = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+// Average price per coin shows up to six decimals, like an exchange does.
+const usdAvg = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
@@ -655,7 +657,7 @@ function render() {
     name.append(text("div", "name", sym), text("div", "qty", `${qtyFmt.format(h.qty)} held`));
     const avg = document.createElement("div");
     avg.className = "avg";
-    avg.append(usdPrecise.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
+    avg.append(usdAvg.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
     row.append(text("div", "badge", sym.slice(0, 4)), name, avg, text("div", "spent", `${usdPrecise.format(h.cost)} invested`));
     if (prices[sym]) {
       const value = h.qty * prices[sym].price;
