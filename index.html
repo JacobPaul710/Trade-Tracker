@@ -175,6 +175,7 @@ details[open] summary { margin-bottom: 12px; }
         </label>
       </div>
       <p class="preview"><span>Total paid</span><b id="preview">$0.00</b></p>
+      <p class="fine" id="livePrice" hidden></p>
       <div class="actions">
         <button class="btn primary" id="save" type="submit" disabled>Save buy</button>
         <button class="btn ghost" id="clear" type="button">Clear</button>
@@ -221,7 +222,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.4.2</p>
+  <p class="fine" style="text-align:center">Version 0.5.0</p>
 </main>
 
 <script>
@@ -252,7 +253,7 @@ const el = {
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), refreshPrices: $("refreshPrices"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
-  when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
+  when: $("when"), livePrice: $("livePrice"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
   bkForget: $("bkForget"), bkState: $("bkState")
 };
@@ -322,7 +323,7 @@ function parseTrade(raw) {
   // number is never read as the amount or the price.
   let fee = 0;
   const fa = new RegExp("\\bfees?\\s*(?:of\\s*|is\\s*|was\\s*)?\\$?\\s*" + NUM).exec(text);
-  const fb = fa ? null : new RegExp("\\$?\\s*" + NUM + "\\s*fees?\\b").exec(text);
+  const fb = fa ? null : new RegExp("\\$?\\s*" + NUM + "\\s*(?:dollars?\\s*)?fees?\\b").exec(text);
   const fm = fa || fb;
   if (fm) {
     fee = toUsd(fm[1], fm[2], fm[3]);
@@ -381,7 +382,7 @@ function renderStaged() {
     const left = document.createElement("div");
     const when = new Date(t.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
     left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
-      text("div", "when", `${when} · ${usdPrecise.format(buyCost(t))} total${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}`));
+      text("div", "when", `${when} · ${usdPrecise.format(buyCost(t))} total${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}${prices[t.coin] ? ` · now ${usdPrecise.format(prices[t.coin].price)}` : ""}`));
     const rm = text("button", "del", "Remove");
     rm.type = "button";
     rm.addEventListener("click", () => { staged.splice(i, 1); renderStaged(); });
@@ -395,8 +396,7 @@ function saveStaged() {
   if (!staged.length) return;
   const n = staged.length;
   for (const t of staged) {
-    trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
-      coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, at: new Date(t.date + "T12:00:00").toISOString() });
+    trades.push({ id: newId(), coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, ...whenFields(t.date) });
   }
   staged = [];
   renderStaged();
@@ -421,11 +421,26 @@ function readUtter() {
   updatePreview();
 }
 
+const priceAsked = new Set();
 function updatePreview() {
   const q = num(el.qty.value), p = num(el.price.value);
   const valid = el.coin.value.trim() && q > 0 && p > 0;
   el.preview.textContent = (q > 0 && p > 0) ? usdPrecise.format(q * p + feeNum(el.fee.value)) : "$0.00";
   el.save.disabled = !valid;
+  // Fetches the live price of a coin typed into the form, once per coin.
+  const sym = el.coin.value.trim().toUpperCase();
+  if (sym && !prices[sym] && !priceAsked.has(sym) && GECKO_IDS[sym]) { priceAsked.add(sym); loadPrices([sym]); }
+  updateLivePrice();
+}
+
+// Shows the current price of the coin in the form, under the total.
+function updateLivePrice() {
+  const sym = el.coin.value.trim().toUpperCase();
+  if (!sym) { el.livePrice.hidden = true; return; }
+  el.livePrice.hidden = false;
+  el.livePrice.textContent = prices[sym]
+    ? `Current price of ${sym}: ${usdPrecise.format(prices[sym].price)}`
+    : `No live price for ${sym} yet.`;
 }
 
 // ---- Local storage (this phone) ---------------------------------------------
@@ -439,6 +454,13 @@ function saveLocal() {
 }
 
 // ---- Adding and deleting ----------------------------------------------------
+function newId() { return crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2); }
+// A buy dated today gets the time it was saved, so buys on the same day sort by time.
+// A buy dated another day is placed at noon on that day.
+function whenFields(dateStr) {
+  const today = dateStr === ymd(new Date());
+  return { at: today ? new Date().toISOString() : new Date(dateStr + "T12:00:00").toISOString(), timed: today, made: new Date().toISOString() };
+}
 function changed() {
   saveLocal();
   render();
@@ -452,7 +474,7 @@ function save(e) {
   if (!coin || !(qty > 0) || !(price > 0)) { setStatus("Need a coin, an amount above zero, and a price above zero."); return; }
   const dateStr = el.when.value || ymd(new Date());
   const fee = feeNum(el.fee.value);
-  trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)), coin, qty, price, fee, at: new Date(dateStr + "T12:00:00").toISOString() });
+  trades.push({ id: newId(), coin, qty, price, fee, ...whenFields(dateStr) });
   el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
   updatePreview();
   setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
@@ -530,8 +552,8 @@ async function fetchGecko(ids) {
   return r.json();
 }
 
-async function loadPrices() {
-  const held = [...new Set(trades.map((t) => t.coin))];
+async function loadPrices(extra = []) {
+  const held = [...new Set([...trades.map((t) => t.coin), ...extra])];
   if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNote.textContent = priceNote; render(); return; }
   el.refreshPrices.disabled = true;
   priceNote = "Getting live prices…";
@@ -589,6 +611,7 @@ function summarize(list) {
 function text(tag, cls, s) { const n = document.createElement(tag); if (cls) n.className = cls; n.textContent = s; return n; }
 
 function render() {
+  updateLivePrice();
   const { by, total } = summarize(trades);
   el.totalUsd.textContent = usd.format(total);
   el.coinCount.textContent = String(Object.keys(by).length);
@@ -633,12 +656,13 @@ function render() {
   }
 
   el.trades.replaceChildren();
-  const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  const sorted = [...trades].sort((a, b) => (a.at || "").localeCompare(b.at || "") || (a.made || "").localeCompare(b.made || ""));
   if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
   for (const t of sorted) {
     const li = document.createElement("li");
     li.className = "trade";
-    const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+    const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+      + (t.timed ? " · " + new Date(t.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "") : "";
     const left = document.createElement("div");
     left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
       text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
