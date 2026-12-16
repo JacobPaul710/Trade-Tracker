@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cost basis tracker</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="A phone-friendly crypto cost basis tracker. Say or type each coin purchase, or import a screenshot of transaction history, and see total USD invested, the average price per coin, and unrealized profit or loss at live CoinGecko prices. Other names: crypto average cost calculator, DCA tracker, bitcoin cost basis.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -238,7 +237,8 @@ textarea { resize: vertical; min-height: 68px; }
 .notice[hidden], .mic[hidden], .staging[hidden], #importBox[hidden], #stageBox[hidden] { display: none !important; }
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
 </style>
-
+</head>
+<body>
 <main class="wrap">
   <header class="header">
     <div>
@@ -762,7 +762,5 @@ async function init() {
 }
 init();
 </script>
-
-</head>
-<body></body>
+</body>
 </html>
