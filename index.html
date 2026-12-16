@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cost basis tracker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A phone-friendly crypto cost basis tracker. Say or type each coin purchase, or import a screenshot of transaction history, and see total USD invested, the average price per coin, and unrealized profit or loss at live CoinGecko prices. Other names: crypto average cost calculator, DCA tracker, bitcoin cost basis.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a single column that stays calm on a phone and widens on a tablet.
+   Palette: near-black ink with a cool slate surface and one mint accent; red and green only for loss and gain.
+   Type: Inter for text and headings, IBM Plex Mono for every figure so digits line up. */
+:root {
+  --bg: #F4F5F7;
+  --surface: #FFFFFF;
+  --surface-2: #F0F2F5;
+  --ink: #0E1116;
+  --muted: #697282;
+  --line: #E4E7EC;
+  --accent: #0F766E;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #DDF3EF;
+  --danger: #B42318;
+  --gain: #067647;
+  --live: #D9572F;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #090B0E;
+    --surface: #12151A;
+    --surface-2: #1A1E25;
+    --ink: #F1F3F6;
+    --muted: #8A93A2;
+    --line: #22272F;
+    --accent: #5EEAD4;
+    --accent-ink: #04211C;
+    --accent-soft: #113330;
+    --danger: #F87171;
+    --gain: #4ADE80;
+    --live: #FB8A5E;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #090B0E;
+  --surface: #12151A;
+  --surface-2: #1A1E25;
+  --ink: #F1F3F6;
+  --muted: #8A93A2;
+  --line: #22272F;
+  --accent: #5EEAD4;
+  --accent-ink: #04211C;
+  --accent-soft: #113330;
+  --danger: #F87171;
+  --gain: #4ADE80;
+  --live: #FB8A5E;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 640px; margin: 0 auto; padding-block: 24px 56px; display: grid; gap: 14px; }
+
+h1, h2 { margin: 0; text-wrap: balance; }
+h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.sub { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+.label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0.01em; }
+.mono, .num { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pill {
+  font-size: 12px; font-weight: 500; color: var(--muted);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 10px; white-space: nowrap;
+}
+.pill .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--gain); margin-right: 6px; vertical-align: 1px; }
+.pill.off .dot { background: var(--muted); }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 18px;
+  min-width: 0;
+  box-shadow: 0 1px 2px rgba(10, 14, 20, 0.04);
+}
+.hero { display: grid; gap: 18px; }
+.hero .big {
+  display: block;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 40px; font-weight: 500; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; margin-top: 6px; line-height: 1.1;
+}
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.metric { background: var(--surface-2); padding: 14px; min-width: 0; }
+.metric strong {
+  display: block; margin-top: 6px;
+  font-family: "IBM Plex Mono", monospace; font-size: 17px; font-weight: 500;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.pl-up { color: var(--gain); }
+.pl-down { color: var(--danger); }
+.row-actions { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.fine { margin: 0; font-size: 12px; color: var(--muted); }
+
+.holdings { display: grid; margin-top: 12px; }
+.holding {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.holding:first-child { border-top: 0; padding-top: 4px; }
+.badge {
+  width: 36px; height: 36px; border-radius: 12px;
+  background: var(--accent-soft); color: var(--accent);
+  display: grid; place-items: center;
+  font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 600;
+}
+.holding .name { font-weight: 600; }
+.holding .qty { color: var(--muted); font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
+.holding .avg { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; }
+.holding .avg small { display: block; font-family: Inter, sans-serif; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
+.holding .spent { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
+.holding .live { grid-column: 1 / -1; font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+
+.micRow { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.mic {
+  flex: 0 0 auto;
+  width: 72px; height: 72px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  position: relative;
+  box-shadow: 0 8px 24px -8px var(--accent);
+}
+.mic.on { background: var(--live); box-shadow: 0 8px 24px -8px var(--live); }
+.mic.on::after {
+  content: ""; position: absolute; inset: -7px; border-radius: 50%;
+  border: 2px solid var(--live); animation: pulse 1.4s ease-out infinite;
+}
+@keyframes pulse { from { opacity: 0.8; transform: scale(0.96); } to { opacity: 0; transform: scale(1.14); } }
+@media (prefers-reduced-motion: reduce) { .mic.on::after { animation: none; } }
+.mic:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, .drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { margin: 0; color: var(--muted); font-size: 14px; flex: 1 1 180px; }
+
+.drop {
+  display: grid; place-items: center; text-align: center;
+  border: 1px dashed var(--line); border-radius: 14px;
+  padding: 22px 16px; margin-top: 16px;
+  color: var(--muted); font-size: 14px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.drop.over { border-color: var(--accent); color: var(--ink); }
+.drop input { display: none; }
+
+label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+input, textarea {
+  font: inherit; font-size: 16px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 12px 14px;
+  width: 100%;
+  min-width: 0;
+  transition: border-color 0.15s, background 0.15s;
+}
+input:focus, textarea:focus { background: var(--surface); border-color: var(--accent); outline: none; }
+input.num { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
+textarea { resize: vertical; min-height: 68px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.fields .wide { grid-column: 1 / -1; }
+.preview {
+  margin: 14px 0 0; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums;
+  font-size: 14px; color: var(--muted);
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding-top: 12px; border-top: 1px solid var(--line);
+}
+.preview b { color: var(--ink); font-weight: 500; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+.btn {
+  font: inherit; font-weight: 600; font-size: 15px;
+  border-radius: 12px; padding: 12px 18px;
+  border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink);
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.05s;
+}
+.btn:active { transform: scale(0.98); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.ghost { background: transparent; }
+.btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+.status { margin: 0; font-size: 14px; color: var(--muted); min-height: 1.4em; }
+
+.staging { list-style: none; margin: 14px 0 0; padding: 0; }
+.staging li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.staging li:first-child { border-top: 0; }
+.staging .what { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: anywhere; }
+.staging .when { font-size: 12px; color: var(--muted); }
+
+.trades { list-style: none; margin: 8px 0 0; padding: 0; }
+.trade {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.trade:first-child { border-top: 0; }
+.trade .what { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: anywhere; }
+.trade .when { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
+.trade .del { grid-column: 2; justify-self: end; font: inherit; font-size: 12px; font-weight: 500; color: var(--danger); background: none; border: 0; padding: 4px 0; cursor: pointer; }
+.empty { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
+.notice { margin: 0; font-size: 14px; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 14px; padding: 14px 16px; }
+.notice[hidden], .mic[hidden], .staging[hidden], #importBox[hidden], #stageBox[hidden] { display: none !important; }
+.divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
+</style>
+
+<main class="wrap">
+  <header class="header">
+    <div>
+      <h1>Cost basis</h1>
+      <p class="sub">Say a buy, import a screenshot, or type it. Averages update as you go.</p>
+    </div>
+    <span class="pill off" id="liveBadge"><span class="dot"></span><span id="liveText">Prices off</span></span>
+  </header>
+
+  <section class="card hero" aria-labelledby="totalsHead">
+    <div>
+      <h2 id="totalsHead">Total invested</h2>
+      <span class="big" id="totalUsd">$0.00</span>
+    </div>
+    <div class="metrics">
+      <div class="metric"><span class="label">Coins held</span><strong id="coinCount">0</strong></div>
+      <div class="metric"><span class="label">Buys logged</span><strong id="tradeCount">0</strong></div>
+      <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
+      <div class="metric"><span class="label">Unrealized P/L</span><strong id="plUsd">Waiting for prices</strong></div>
+    </div>
+    <div class="row-actions">
+      <button class="btn" id="refreshPrices" type="button">Refresh prices</button>
+    </div>
+    <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
+    <p class="fine">Unrealized means what your coins are worth now compared with what you paid. Nothing is realized until you record a sale.</p>
+  </section>
+
+  <section class="card" aria-labelledby="holdHead">
+    <h2 id="holdHead">Average price by coin</h2>
+    <div class="holdings" id="holdings"></div>
+    <p class="empty" id="holdEmpty">No buys yet. Add one below.</p>
+  </section>
+
+  <section class="card" aria-labelledby="addHead">
+    <h2 id="addHead">Add a buy</h2>
+
+    <div class="micRow" style="margin-top:14px">
+      <button class="mic" id="mic" type="button" aria-pressed="false" hidden>Tap to talk</button>
+      <p class="hint" id="micHint">Say something like “I bought 0.5 bitcoin for 60,000 dollars.”</p>
+    </div>
+
+    <label style="margin-top:16px">
+      Speak or type
+      <textarea id="utter" rows="2" placeholder="I bought 0.5 bitcoin for 60,000 dollars"></textarea>
+    </label>
+    <div class="actions">
+      <button class="btn ghost" id="read" type="button">Fill in from text</button>
+    </div>
+
+    <form id="entry" novalidate>
+      <div class="fields">
+        <label>Coin
+          <input id="coin" type="text" autocomplete="off" autocapitalize="characters" placeholder="BTC">
+        </label>
+        <label>Amount
+          <input id="qty" class="num" type="text" inputmode="decimal" placeholder="0.5">
+        </label>
+        <label class="wide">Price per coin (USD)
+          <input id="price" class="num" type="text" inputmode="decimal" placeholder="60000">
+        </label>
+      </div>
+      <p class="preview"><span>Total paid</span><b id="preview">$0.00</b></p>
+      <div class="actions">
+        <button class="btn primary" id="save" type="submit" disabled>Save buy</button>
+        <button class="btn ghost" id="clear" type="button">Clear</button>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </form>
+
+    <div class="divider"></div>
+
+    <div id="importBox" hidden>
+      <h2>Import from a screenshot</h2>
+      <label class="drop" id="drop" tabindex="0" style="margin-top:12px">
+        <span id="dropText">Tap to choose a screenshot, or paste one here</span>
+        <input id="shot" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+      </label>
+      <p class="status" id="importStatus" role="status" aria-live="polite" style="margin-top:10px"></p>
+    </div>
+
+    <div id="stageBox" hidden>
+      <h2 style="margin-top:18px">Found in your screenshot</h2>
+      <ul class="staging" id="staging"></ul>
+      <div class="actions">
+        <button class="btn primary" id="saveAll" type="button">Save all</button>
+        <button class="btn ghost" id="discardAll" type="button">Discard</button>
+      </div>
+      <p class="fine" style="margin-top:10px">Check every line before you save. Remove any that are wrong.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="histHead">
+    <h2 id="histHead">Buys</h2>
+    <ul class="trades" id="trades"></ul>
+  </section>
+
+  <p class="notice" id="notice" hidden></p>
+</main>
+
+<script>
+const COINS = {
+  BTC: ["bitcoin", "btc"], ETH: ["ethereum", "eth", "ether"], SOL: ["solana", "sol"],
+  XRP: ["xrp", "ripple"], DOGE: ["dogecoin", "doge"], ADA: ["cardano", "ada"],
+  LTC: ["litecoin", "ltc"], AVAX: ["avalanche", "avax"], LINK: ["chainlink"], DOT: ["polkadot"]
+};
+// CoinGecko ids for the coins above.
+const PRICE_IDS = {
+  BTC: "bitcoin", ETH: "ethereum", SOL: "solana", XRP: "ripple", DOGE: "dogecoin",
+  ADA: "cardano", LTC: "litecoin", AVAX: "avalanche-2", LINK: "chainlink", DOT: "polkadot"
+};
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const usdPrecise = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
+const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  mic: $("mic"), micHint: $("micHint"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"),
+  preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
+  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"), notice: $("notice"),
+  entry: $("entry"), marketUsd: $("marketUsd"), plUsd: $("plUsd"), refreshPrices: $("refreshPrices"), priceNote: $("priceNote"),
+  liveBadge: $("liveBadge"), liveText: $("liveText"),
+  importBox: $("importBox"), shot: $("shot"), drop: $("drop"), dropText: $("dropText"), importStatus: $("importStatus"),
+  stageBox: $("stageBox"), staging: $("staging"), saveAll: $("saveAll"), discardAll: $("discardAll")
+};
+
+let trades = [];        // { id, coin, qty, price, at }
+let staged = [];        // buys read from a screenshot, not yet saved
+let dbCol = null;       // this viewer's private collection of buys
+let loaded = false;
+let mcp = null;         // CoinGecko via the mcp capability
+let sample = null;      // Claude reading screenshots
+let prices = {};        // symbol -> { price, change }
+let priceNote = "";
+
+function showNotice(msg) { el.notice.textContent = msg; el.notice.hidden = !msg; }
+function setStatus(msg) { el.status.textContent = msg; }
+function num(v) { const n = parseFloat(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : NaN; }
+
+// ---- Voice and text parsing -------------------------------------------------
+// Finds the coin name, the first number (amount) and the last number (price per coin).
+// "k" and "m" suffixes are read as thousands and millions. Results go to the form,
+// where the user checks them before anything is saved.
+function parseTrade(raw) {
+  const text = raw.toLowerCase();
+  let coin = "", coinPos = Infinity;
+  for (const [sym, words] of Object.entries(COINS)) {
+    for (const w of words) {
+      const m = new RegExp("\\b" + w + "\\b").exec(text);
+      if (m && m.index < coinPos) { coin = sym; coinPos = m.index; }
+    }
+  }
+  const nums = [...text.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?|\.\d+)\s*(k|m)?(?![a-z])/g)]
+    .map((m) => parseFloat(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1));
+  const qty = nums.length ? nums[0] : null;
+  const price = nums.length > 1 ? nums[nums.length - 1] : null;
+  return { coin, qty, price };
+}
+
+function readUtter() {
+  if (!el.utter.value.trim()) return;
+  const p = parseTrade(el.utter.value);
+  if (p.coin) el.coin.value = p.coin;
+  if (p.qty != null) el.qty.value = String(p.qty);
+  if (p.price != null) el.price.value = String(p.price);
+  setStatus(p.coin && p.qty != null && p.price != null
+    ? "Check the coin, amount and price, then save."
+    : "Couldn't find all three. Fill in what's missing.");
+  updatePreview();
+}
+
+function updatePreview() {
+  const q = num(el.qty.value), p = num(el.price.value);
+  const valid = el.coin.value.trim() && q > 0 && p > 0;
+  el.preview.textContent = (q > 0 && p > 0) ? usdPrecise.format(q * p) : "$0.00";
+  el.save.disabled = !valid;
+}
+
+// ---- Saving and deleting ----------------------------------------------------
+async function addTrade(rec) {
+  if (dbCol) { await dbCol.add(rec); }
+  else { trades.push({ id: "local-" + Date.now() + Math.random().toString(36).slice(2, 6), ...rec }); }
+}
+
+async function save(e) {
+  e.preventDefault();
+  const coin = el.coin.value.trim().toUpperCase();
+  const qty = num(el.qty.value), price = num(el.price.value);
+  if (!coin || !(qty > 0) || !(price > 0)) { setStatus("Need a coin, an amount above zero, and a price above zero."); return; }
+  el.save.disabled = true;
+  try {
+    await addTrade({ coin, qty, price, at: new Date().toISOString() });
+  } catch (err) {
+    setStatus("Couldn't save: " + (err.message || err.code || "unknown error"));
+    updatePreview();
+    return;
+  }
+  el.utter.value = "";
+  el.coin.value = ""; el.qty.value = ""; el.price.value = "";
+  updatePreview();
+  setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
+  render();
+  if (!prices[coin]) loadPrices();
+}
+
+async function removeTrade(id, btn) {
+  if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "Tap again to delete"; return; }
+  if (dbCol && !id.startsWith("local-")) {
+    try { await dbCol.doc(id).delete(); } catch (err) { setStatus("Couldn't delete: " + (err.message || err.code)); }
+  } else {
+    trades = trades.filter((t) => t.id !== id);
+    render();
+  }
+}
+
+// ---- Screenshot import ------------------------------------------------------
+const IMPORT_PROMPT = `This image is a cryptocurrency transaction history from an exchange or wallet app.
+Find every BUY (purchase) of a coin. Ignore sells, deposits, withdrawals, fees and rewards.
+Reply with only a JSON object in this shape, and nothing else:
+{"trades":[{"coin":"BTC","qty":0.5,"price":60000,"date":"2026-01-05"}]}
+Rules:
+- coin: the ticker symbol in capitals, such as BTC or ETH.
+- qty: the amount of the coin bought, as a plain number.
+- price: the price per coin in US dollars, as a plain number. If the screenshot shows only a total dollar amount, use total dollars divided by qty.
+- date: the transaction date as YYYY-MM-DD, or null if not visible.
+If a value is unreadable, use null for it. If there are no buys, return {"trades":[]}.`;
+
+async function importScreenshot(file) {
+  if (!file) return;
+  if (!sample) { el.importStatus.textContent = "Screenshot import isn't available in this view."; return; }
+  el.importStatus.textContent = "Reading your screenshot. This can take up to a minute.";
+  try {
+    const out = await sample.json(IMPORT_PROMPT, { images: [file], modelTier: "default", cache: false });
+    const rows = Array.isArray(out?.trades) ? out.trades : [];
+    staged = rows
+      .map((r) => ({
+        coin: String(r.coin || "").trim().toUpperCase(),
+        qty: Number(r.qty),
+        price: Number(r.price),
+        at: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? new Date(r.date + "T12:00:00").toISOString() : new Date().toISOString()
+      }))
+      .filter((r) => r.coin && r.qty > 0 && r.price > 0);
+    if (!staged.length) {
+      el.importStatus.textContent = "No complete buys found in that screenshot. Try a clearer image, or type the buys in.";
+      el.stageBox.hidden = true;
+      return;
+    }
+    el.importStatus.textContent = `Found ${staged.length} buy${staged.length === 1 ? "" : "s"}. Check them below.`;
+    renderStaging();
+  } catch (err) {
+    const msg = {
+      not_granted: "Screenshot import is turned off for this page. Type the buys in instead.",
+      images_unavailable: "This view can't read images. Type the buys in instead.",
+      image_rejected: "That image can't be read. Try a JPEG or PNG under 20 MB.",
+      rate_limited: "Too many requests right now. Wait a minute and try again.",
+      invalid_json: "The reading didn't come back in a usable form. Try again, or use a clearer screenshot.",
+      refused: "The screenshot couldn't be read. Try a different one."
+    }[err?.code] || "Couldn't read the screenshot. Try again.";
+    el.importStatus.textContent = msg;
+  }
+}
+
+function renderStaging() {
+  el.staging.replaceChildren();
+  for (const [i, t] of staged.entries()) {
+    const li = document.createElement("li");
+    const left = document.createElement("div");
+    const what = document.createElement("div"); what.className = "what";
+    what.textContent = `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`;
+    const when = document.createElement("div"); when.className = "when";
+    when.textContent = new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) + " · " + usdPrecise.format(t.qty * t.price);
+    left.append(what, when);
+    const rm = document.createElement("button");
+    rm.type = "button"; rm.className = "btn ghost"; rm.textContent = "Remove";
+    rm.addEventListener("click", () => { staged.splice(i, 1); renderStaging(); if (!staged.length) el.stageBox.hidden = true; });
+    li.append(left, rm);
+    el.staging.append(li);
+  }
+  el.stageBox.hidden = !staged.length;
+  el.saveAll.disabled = !staged.length;
+  el.saveAll.textContent = `Save all ${staged.length} buy${staged.length === 1 ? "" : "s"}`;
+}
+
+async function saveAllStaged() {
+  if (!staged.length) return;
+  el.saveAll.disabled = true;
+  let saved = 0;
+  try {
+    for (const t of staged) { await addTrade({ coin: t.coin, qty: t.qty, price: t.price, at: t.at }); saved++; }
+    staged = [];
+    el.stageBox.hidden = true;
+    el.importStatus.textContent = `Saved ${saved} buy${saved === 1 ? "" : "s"} from your screenshot.`;
+    render();
+    loadPrices();
+  } catch (err) {
+    staged = staged.slice(saved);
+    renderStaging();
+    el.importStatus.textContent = `Saved ${saved}, then stopped: ${err.message || err.code}. The rest are still listed.`;
+  }
+}
+
+// ---- Live prices from CoinGecko --------------------------------------------
+const PRICE_ERRORS = {
+  server_not_connected: "CoinGecko isn't connected to your Claude account. Connect it in Claude's settings, then tap Refresh prices.",
+  needs_reauth: "CoinGecko needs you to reconnect in Claude's settings, then tap Refresh prices.",
+  not_in_manifest: "CoinGecko isn't allowed for this page yet. Tap Refresh prices to allow it.",
+  consent_required: "Allow CoinGecko for this page, then tap Refresh prices.",
+  approval_required: "CoinGecko needs your approval. Tap Refresh prices to allow it.",
+  not_granted: "Live prices are turned off for this page.",
+  capability_disabled: "Live prices aren't available in this view.",
+  capability_removed: "Live prices aren't available in this view.",
+  held_export: "Live prices aren't available for this page."
+};
+
+async function loadPrices() {
+  if (!mcp) { priceNote = "Live prices aren't available in this view."; renderPriceNote(); return; }
+  const held = [...new Set(trades.map((t) => t.coin))];
+  const ids = held.filter((s) => PRICE_IDS[s]).map((s) => PRICE_IDS[s]);
+  if (!ids.length) { priceNote = held.length ? "No live price source for " + held.join(", ") + " yet." : "Add a buy to see live prices."; renderPriceNote(); render(); return; }
+  el.refreshPrices.disabled = true;
+  priceNote = "Getting live prices…";
+  renderPriceNote();
+  try {
+    const res = await mcp.callTool("CoinGecko", "get-coin-markets", { ids });
+    const coins = res?.payload?.coins || [];
+    const byId = Object.fromEntries(coins.map((c) => [c.id, c]));
+    for (const s of held) {
+      const c = byId[PRICE_IDS[s]];
+      if (c && Number.isFinite(c.currentPrice)) prices[s] = { price: c.currentPrice, change: c.priceChangePercentage24h };
+    }
+    const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    priceNote = `Live prices from CoinGecko, as of ${time}.`;
+    el.liveBadge.classList.remove("off");
+    el.liveText.textContent = "Live · " + time;
+  } catch (err) {
+    priceNote = PRICE_ERRORS[err?.code] || "Couldn't get live prices right now. Tap Refresh prices to try again.";
+    el.liveBadge.classList.add("off");
+    el.liveText.textContent = "Prices off";
+  }
+  el.refreshPrices.disabled = false;
+  renderPriceNote();
+  render();
+}
+
+function renderPriceNote() { el.priceNote.textContent = priceNote; }
+
+// ---- Rendering --------------------------------------------------------------
+function summarize(list) {
+  const by = {};
+  let total = 0;
+  for (const t of list) {
+    const cost = t.qty * t.price;
+    total += cost;
+    by[t.coin] ??= { qty: 0, cost: 0 };
+    by[t.coin].qty += t.qty;
+    by[t.coin].cost += cost;
+  }
+  return { by, total };
+}
+
+function text(tag, cls, s) { const n = document.createElement(tag); if (cls) n.className = cls; n.textContent = s; return n; }
+
+function render() {
+  const { by, total } = summarize(trades);
+  el.totalUsd.textContent = usd.format(total);
+  el.coinCount.textContent = String(Object.keys(by).length);
+  el.tradeCount.textContent = String(trades.length);
+
+  // Market value and unrealized profit or loss, counting only coins with a live price.
+  let marketValue = 0, costWithPrice = 0, priced = 0;
+  for (const sym of Object.keys(by)) {
+    if (prices[sym]) { marketValue += by[sym].qty * prices[sym].price; costWithPrice += by[sym].cost; priced++; }
+  }
+  if (priced) {
+    el.marketUsd.textContent = usd.format(marketValue);
+    const pl = marketValue - costWithPrice;
+    el.plUsd.textContent = signed(pl);
+    el.plUsd.className = pl >= 0 ? "pl-up" : "pl-down";
+  } else {
+    el.marketUsd.textContent = trades.length ? "Waiting for prices" : "$0.00";
+    el.plUsd.textContent = trades.length ? "Waiting for prices" : "$0.00";
+    el.plUsd.className = "";
+  }
+
+  el.holdings.replaceChildren();
+  const syms = Object.keys(by).sort();
+  el.holdEmpty.hidden = syms.length > 0;
+  for (const sym of syms) {
+    const h = by[sym];
+    const row = document.createElement("div");
+    row.className = "holding";
+    const badge = text("div", "badge", sym.slice(0, 4));
+    const name = document.createElement("div");
+    name.append(text("div", "name", sym), text("div", "qty", `${qtyFmt.format(h.qty)} held`));
+    const avg = document.createElement("div");
+    avg.className = "avg";
+    avg.append(usdPrecise.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
+    row.append(badge, name, avg, text("div", "spent", `${usdPrecise.format(h.cost)} invested`));
+    if (prices[sym]) {
+      const value = h.qty * prices[sym].price;
+      const pl = value - h.cost;
+      const line = document.createElement("div");
+      line.className = "live " + (pl >= 0 ? "pl-up" : "pl-down");
+      line.textContent = `Now ${usdPrecise.format(prices[sym].price)} · worth ${usdPrecise.format(value)} · ${signed(pl)} (${((pl / h.cost) * 100).toFixed(1)}%)`;
+      row.append(line);
+    }
+    el.holdings.append(row);
+  }
+
+  el.trades.replaceChildren();
+  const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
+  for (const t of sorted) {
+    const li = document.createElement("li");
+    li.className = "trade";
+    const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+    const left = document.createElement("div");
+    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`), text("div", "when", when));
+    li.append(left, text("div", "cost", usdPrecise.format(t.qty * t.price)));
+    const del = text("button", "del", "Delete");
+    del.type = "button";
+    del.addEventListener("click", () => removeTrade(t.id, del));
+    li.append(del);
+    el.trades.append(li);
+  }
+}
+
+// ---- Wiring -----------------------------------------------------------------
+el.entry.addEventListener("submit", save);
+el.clear.addEventListener("click", () => { el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; setStatus(""); updatePreview(); });
+el.read.addEventListener("click", readUtter);
+[el.coin, el.qty, el.price].forEach((i) => i.addEventListener("input", updatePreview));
+el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
+el.refreshPrices.addEventListener("click", () => loadPrices());
+el.saveAll.addEventListener("click", saveAllStaged);
+el.discardAll.addEventListener("click", () => { staged = []; renderStaging(); el.importStatus.textContent = "Discarded."; });
+el.shot.addEventListener("change", () => { importScreenshot(el.shot.files[0]); el.shot.value = ""; });
+el.drop.addEventListener("dragover", (e) => { e.preventDefault(); el.drop.classList.add("over"); });
+el.drop.addEventListener("dragleave", () => el.drop.classList.remove("over"));
+el.drop.addEventListener("drop", (e) => { e.preventDefault(); el.drop.classList.remove("over"); const f = e.dataTransfer?.files?.[0]; if (f) importScreenshot(f); });
+// Paste a screenshot anywhere on the page while the import box is open.
+document.addEventListener("paste", (e) => {
+  if (el.importBox.hidden) return;
+  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+  if (item) { e.preventDefault(); importScreenshot(item.getAsFile()); }
+});
+
+const claude = window.claude;
+async function init() {
+  // Saved buys live in this viewer's private store; every write needs a signed-in id.
+  let uid = null;
+  try {
+    const user = await claude?.use("user");
+    uid = user ? await user.id() : null;
+    const db = await claude?.use("db");
+    if (db && uid) {
+      dbCol = db.collection("data/users/" + uid);
+      dbCol.onSnapshot(
+        (snap) => {
+          loaded = true;
+          trades = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, ...d.data() }));
+          if (!snap.metadata.fromCache) showNotice("");
+          render();
+        },
+        (err) => { showNotice("Saved buys can't be reached right now (" + err.code + "). New buys won't be kept."); dbCol = null; }
+      );
+      setTimeout(() => { if (!loaded) showNotice("Saved buys are taking a while to load."); }, 10000);
+    } else {
+      showNotice("Saved storage isn't available in this view, so buys stay on this screen until you reload.");
+    }
+  } catch (err) {
+    showNotice("Saved storage isn't available in this view, so buys stay on this screen until you reload.");
+  }
+  render();
+
+  // Screenshot import: needs the sample capability with images.
+  try {
+    sample = await claude?.use("sample");
+    const caps = sample ? await sample.limits().catch(() => null) : null;
+    if (sample && caps?.images) {
+      el.importBox.hidden = false;
+      el.shot.accept = caps.images.mediaTypes.join(",");
+    }
+  } catch (err) { sample = null; }
+
+  // Live prices: CoinGecko through the mcp capability.
+  try {
+    mcp = await claude?.use("mcp");
+  } catch (err) { mcp = null; }
+  if (mcp) loadPrices(); else { priceNote = "Live prices aren't available in this view."; renderPriceNote(); }
+
+  // Voice: the dictation capability exists only in Chromium browsers. Without it, the mic stays hidden and typing still works.
+  const dict = await claude?.use("dictation");
+  if (!dict) return;
+  el.mic.hidden = false;
+  let micOn = false, finalText = "";
+  const setMic = (on) => {
+    micOn = on;
+    el.mic.textContent = on ? "Stop" : "Tap to talk";
+    el.mic.classList.toggle("on", on);
+    el.mic.setAttribute("aria-pressed", String(on));
+    el.micHint.textContent = on ? "Listening. Say the buy, then tap Stop." : "Say something like “I bought 0.5 bitcoin for 60,000 dollars.”";
+  };
+  dict.onPartial(({ text: t }) => { el.utter.value = (finalText + " " + t).trim(); });
+  dict.onFinal(({ text: t }) => { finalText = (finalText + " " + t).trim(); el.utter.value = finalText; });
+  dict.onState(({ state, reason }) => {
+    setMic(state === "listening");
+    if (state === "idle") {
+      if (el.utter.value.trim()) readUtter();
+      if (reason && reason !== "stopped" && reason !== "viewer_stopped") el.micHint.textContent = "Mic stopped. Tap to talk again, or type the buy.";
+    }
+  });
+  el.mic.addEventListener("click", async () => {
+    if (micOn) { await dict.stop(); return; }
+    finalText = "";
+    try { await dict.start(); }
+    catch (err) {
+      el.micHint.textContent = err?.code === "not_granted" ? "Mic access is off. Type the buy instead." : "Couldn't start the mic. Type the buy instead.";
+    }
+  });
+}
+init();
+</script>
+
+</head>
+<body></body>
+</html>
