@@ -222,7 +222,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.1</p>
+  <p class="fine" style="text-align:center">Version 0.5.2</p>
 </main>
 
 <script>
@@ -335,10 +335,13 @@ function parseTrade(raw) {
   const found = [...text.matchAll(new RegExp("(\\$)?\\s*" + NUM, "g"))].map((m) => {
     const before = text.slice(Math.max(0, m.index - 12), m.index);
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24);
-    const isPrice = !!m[1] || /(\bat|\bfor|@|\bprice|\bper|\beach|\ba)\s*$/.test(before)
+    // Words said right before the number that name it outright: "price", "per coin", "amount", "quantity".
+    const labelPrice = /(\bprice|\bper\s+coin|\beach|\bunit)\b[^0-9$]{0,20}$/.test(before);
+    const labelQty = /(\bamount|\bquantity|\bqty|\bhow\s+much|\bnumber\s+of)\b[^0-9$]{0,20}$/.test(before);
+    const isPrice = labelPrice || (!labelQty && (!!m[1] || /(\bat|\bfor|@|\ba)\s*$/.test(before)
       || (!!m[4] && m[4].startsWith("cent")) || (!!m[4] && m[4].startsWith("dollar"))
-      || /^\s*(per|each)\b|^\s*a\s+coin/.test(after);
-    const isQty = new RegExp("^\\s*(of\\s+)?(" + coinWords + ")\\b").test(after) || /(bought|buy|buying|got|sold)\s*$/.test(before);
+      || /^\s*(per|each)\b|^\s*a\s+coin/.test(after)));
+    const isQty = !labelPrice && (labelQty || new RegExp("^\\s*(of\\s+)?(" + coinWords + ")\\b").test(after) || /(bought|buy|buying|got|sold)\s*$/.test(before));
     return { value: toUsd(m[2], m[3], m[4]), isPrice, isQty };
   });
   const qtyF = found.find((f) => f.isQty && !f.isPrice) || found.find((f) => !f.isPrice) || null;
@@ -354,8 +357,10 @@ function splitBuys(raw) {
   const pieces = raw.split(/(?<!\d)\.(?!\d)|[;\n]+|\s+(?:and then|and|also|then|plus)\s+/i).map((s) => s.trim()).filter(Boolean);
   // A piece that only says a fee ("1 dollar fee") belongs to the buy before it.
   const chunks = [];
+  const hasCoin = (c) => Object.values(COINS).flat().some((w) => new RegExp("\\b" + w + "\\b", "i").test(c));
   for (const c of pieces) {
-    if (chunks.length && /^(with\s+)?(a\s+)?(fees?\b|\$?\d[\d.,]*\s*(dollars?\s*)?fees?\b)/i.test(c)) chunks[chunks.length - 1] += " " + c;
+    // A fee, or a piece with no coin name in it ("and the amount was 0.5"), continues the buy before it.
+    if (chunks.length && (/^(with\s+)?(a\s+)?(fees?\b|\$?\d[\d.,]*\s*(dollars?\s*)?fees?\b)/i.test(c) || !hasCoin(c))) chunks[chunks.length - 1] += " " + c;
     else chunks.push(c);
   }
   const complete = [], failed = [];
