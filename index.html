@@ -120,9 +120,9 @@ details.buys > summary::after { content: "▾"; float: right; color: var(--muted
 details.buys[open] > summary::after { content: "▴"; }
 /* A quick confirmation after a save: shows for about half a second, then goes. */
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600; text-align: center; pointer-events: none; opacity: 0; }
-.toast.show { animation: toastPop 0.6s ease-out forwards; }
-@keyframes toastPop { 0% { opacity: 0; transform: translate(-50%, 8px); } 15% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .toast.show { animation-duration: 0.6s; } }
+.toast.show { animation: toastPop 1s ease-out forwards; }
+@keyframes toastPop { 0% { opacity: 0; transform: translate(-50%, 8px); } 8% { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast.show { animation-duration: 1s; } }
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
 details summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
@@ -245,7 +245,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.11</p>
+  <p class="fine" style="text-align:center">Version 0.6.12</p>
 </main>
 
 <script>
@@ -501,7 +501,7 @@ function showToast(msg) {
   void el.toast.offsetWidth;
   el.toast.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove("show"), 650);
+  toastTimer = setTimeout(() => el.toast.classList.remove("show"), 1000);
 }
 function shortDate(dateStr) {
   return new Date(dateStr + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
