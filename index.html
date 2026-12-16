@@ -222,7 +222,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.2</p>
+  <p class="fine" style="text-align:center">Version 0.5.3</p>
 </main>
 
 <script>
@@ -300,9 +300,16 @@ function parseDate(text) {
   return { date: null, rest: text };
 }
 
+// Turns spoken digits into numbers: "point one two five" becomes ".125", "zero point five" becomes "0.5".
+const SPOKEN_DIGITS = { zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" };
+function normalizeSpoken(t) {
+  t = t.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/g, (w) => SPOKEN_DIGITS[w]);
+  t = t.replace(/(\d*)\s*\bpoint\s+((?:\d\s*)+)/g, (_, lead, ds) => (lead || "0") + "." + ds.replace(/\s/g, ""));
+  return t.replace(/\bpoint\b/g, ".").replace(/\s*\.\s*(?=\d)/g, ".");
+}
 function parseTrade(raw) {
   const dp = parseDate(raw.toLowerCase());
-  let text = dp.rest.replace(/,/g, "").replace(/\bpoint\b/g, ".").replace(/\s*\.\s*(?=\d)/g, ".");
+  let text = normalizeSpoken(dp.rest.replace(/,/g, ""));
   let coin = "", coinPos = Infinity;
   for (const [sym, words] of Object.entries(COINS)) {
     for (const w of words) {
@@ -337,7 +344,7 @@ function parseTrade(raw) {
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24);
     // Words said right before the number that name it outright: "price", "per coin", "amount", "quantity".
     const labelPrice = /(\bprice|\bper\s+coin|\beach|\bunit)\b[^0-9$]{0,20}$/.test(before);
-    const labelQty = /(\bamount|\bquantity|\bqty|\bhow\s+much|\bnumber\s+of)\b[^0-9$]{0,20}$/.test(before);
+    const labelQty = /(\bamount|\bquantity|\bqty|\bhow\s+much|\bnumber\s+of|\bgot|\bbought)\b[^0-9$]{0,20}$/.test(before);
     const isPrice = labelPrice || (!labelQty && (!!m[1] || /(\bat|\bfor|@|\ba)\s*$/.test(before)
       || (!!m[4] && m[4].startsWith("cent")) || (!!m[4] && m[4].startsWith("dollar"))
       || /^\s*(per|each)\b|^\s*a\s+coin/.test(after)));
