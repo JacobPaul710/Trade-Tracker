@@ -176,6 +176,17 @@ details[open] summary { margin-bottom: 12px; }
       </div>
       <p class="status" id="status" role="status" aria-live="polite"></p>
     </form>
+
+    <div id="stageBox" hidden>
+      <div class="divider"></div>
+      <h2>Found in your voice note</h2>
+      <ul class="trades" id="staging"></ul>
+      <div class="actions">
+        <button class="btn primary" id="saveAll" type="button">Save all</button>
+        <button class="btn ghost" id="discardAll" type="button">Discard</button>
+      </div>
+      <p class="fine" style="margin-top:8px">Check each line. Tap Remove on any that's wrong.</p>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="histHead">
@@ -205,7 +216,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.2.0</p>
+  <p class="fine" style="text-align:center">Version 0.3.0</p>
 </main>
 
 <script>
@@ -234,7 +245,8 @@ const el = {
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), refreshPrices: $("refreshPrices"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
-  when: $("when"), backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
+  when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
+  backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
   bkForget: $("bkForget"), bkState: $("bkState")
 };
 
@@ -292,8 +304,63 @@ function parseTrade(raw) {
   return { coin, qty: nums.length ? nums[0] : null, price: nums.length > 1 ? nums[nums.length - 1] : null, date: dp.date };
 }
 
+// Splits a spoken or typed note into separate buys. A sentence break, "and", "also", "then" or "plus"
+// starts a new buy. Decimal points (0.5) are kept.
+let staged = [];
+function splitBuys(raw) {
+  const chunks = raw.split(/(?<!\d)\.(?!\d)|[;\n]+|\s+(?:and then|and|also|then|plus)\s+/i).map((s) => s.trim()).filter(Boolean);
+  const complete = [], failed = [];
+  for (const c of chunks) {
+    const p = parseTrade(c);
+    if (p.coin && p.qty > 0 && p.price > 0) complete.push(p); else failed.push(c);
+  }
+  return { complete, failed };
+}
+
+function stageAll(result) {
+  staged = result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, date: p.date || el.when.value || ymd(new Date()) }));
+  el.utter.value = "";
+  renderStaged();
+  const note = result.failed.length ? ` Couldn't read: ${result.failed.join("; ")}.` : "";
+  setStatus(`Found ${staged.length} buys. Check them, then tap Save all.${note}`);
+}
+
+function renderStaged() {
+  el.staging.replaceChildren();
+  staged.forEach((t, i) => {
+    const li = document.createElement("li");
+    li.className = "trade";
+    const left = document.createElement("div");
+    const when = new Date(t.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPrecise.format(t.price)}`),
+      text("div", "when", `${when} · ${usdPrecise.format(t.qty * t.price)}`));
+    const rm = text("button", "del", "Remove");
+    rm.type = "button";
+    rm.addEventListener("click", () => { staged.splice(i, 1); renderStaged(); });
+    li.append(left, rm);
+    el.staging.append(li);
+  });
+  el.stageBox.hidden = staged.length === 0;
+}
+
+function saveStaged() {
+  if (!staged.length) return;
+  const n = staged.length;
+  for (const t of staged) {
+    trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
+      coin: t.coin, qty: t.qty, price: t.price, at: new Date(t.date + "T12:00:00").toISOString() });
+  }
+  staged = [];
+  renderStaged();
+  setStatus(`Saved ${n} buy${n === 1 ? "" : "s"}.`);
+  changed();
+  loadPrices();
+}
+
 function readUtter() {
   if (!el.utter.value.trim()) return;
+  const result = splitBuys(el.utter.value);
+  if (result.complete.length >= 2) { stageAll(result); return; }
   const p = parseTrade(el.utter.value);
   if (p.coin) el.coin.value = p.coin;
   if (p.qty != null) el.qty.value = String(p.qty);
@@ -625,6 +692,8 @@ el.read.addEventListener("click", readUtter);
 [el.coin, el.qty, el.price].forEach((i) => i.addEventListener("input", updatePreview));
 el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
 el.refreshPrices.addEventListener("click", loadPrices);
+el.saveAll.addEventListener("click", saveStaged);
+el.discardAll.addEventListener("click", () => { staged = []; renderStaged(); setStatus("Discarded."); });
 el.bkSave.addEventListener("click", () => {
   const repo = el.bkRepo.value.trim();
   const token = el.bkToken.value.trim() || readSettings()?.token || "";
