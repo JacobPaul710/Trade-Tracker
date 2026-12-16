@@ -221,7 +221,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.4.1</p>
+  <p class="fine" style="text-align:center">Version 0.4.2</p>
 </main>
 
 <script>
@@ -311,10 +311,11 @@ function parseTrade(raw) {
   }
   // A number, optionally with k or m, and optionally with "cents" or "dollars" after it.
   const NUM = "(\\d*\\.?\\d+)(?:\\s*(k|m)(?![a-z]))?\\s*(cents?|dollars?|bucks)?";
-  // "44 cents" is 0.44 and "2k" is 2000.
+  // "44 cents" is 0.44 and "2k" is 2000. A cents amount with a decimal point ("0.668 cents") is
+  // read as the decimal itself, 0.668, as it was said.
   const toUsd = (n, mult, unit) => {
     let v = parseFloat(n) * (mult === "k" ? 1e3 : mult === "m" ? 1e6 : 1);
-    if (unit && unit.startsWith("cent")) v /= 100;
+    if (unit && unit.startsWith("cent") && !n.includes(".")) v /= 100;
     return v;
   };
   // The fee is said as "fee 2", "fee is 44 cents" or "2 dollar fee". It is taken out first, so its
