@@ -92,6 +92,12 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 @media (prefers-reduced-motion: reduce) { .mic.on::after { animation: none; } }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { margin: 0; color: var(--muted); font-size: 14px; }
+.sizes { display: flex; gap: 6px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
+.sizes button { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+.sizes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
+.chartBox svg { width: 100%; height: auto; display: block; }
+.chartBox text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .heard { margin: 0; max-width: 100%; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); color: var(--ink); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; text-align: left; }
 label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
 input, textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface-2); border: 1px solid transparent; border-radius: 12px; padding: 12px 14px; width: 100%; min-width: 0; transition: border-color 0.15s, background 0.15s; }
@@ -165,6 +171,12 @@ details[open] summary { margin-bottom: 12px; }
     <h2 id="holdHead">Average price by coin</h2>
     <div class="holdings" id="holdings"></div>
     <p class="empty" id="holdEmpty">No buys yet. Add one below.</p>
+  </section>
+
+  <section class="card" aria-labelledby="chartHead">
+    <h2 id="chartHead">Chart</h2>
+    <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
+    <div class="chartBox" id="chartBox"><p class="fine" id="chartNote">Buy a coin to see its chart.</p></div>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -250,7 +262,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.19</p>
+  <p class="fine" style="text-align:center">Version 0.7.0</p>
 </main>
 
 <script>
@@ -280,7 +292,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
@@ -647,6 +659,128 @@ function setupVoice() {
   });
 }
 
+// ---- Candle chart -----------------------------------------------------------
+// Coinbase gives candles at 1, 5, 15, 60, 360 and 1440 minutes. Other sizes are built from those.
+// Each size says which Coinbase granularity to fetch (base, in seconds) and how to group its candles.
+const CANDLE_SIZES = [
+  { label: "1m", base: 60 },
+  { label: "5m", base: 300 },
+  { label: "15m", base: 900 },
+  { label: "30m", base: 900, bucket: 1800 },
+  { label: "1h", base: 3600 },
+  { label: "2h", base: 3600, bucket: 7200 },
+  { label: "4h", base: 3600, bucket: 14400 },
+  { label: "6h", base: 21600 },
+  { label: "1d", base: 86400 },
+  { label: "1w", base: 86400, bucket: "week" },
+  { label: "1M", base: 86400, bucket: "month" },
+];
+const CANDLE_TTL = 60000;
+let chartSym = "", chartIdx = 4, chartToken = 0;
+const candleCache = {};
+const chartPriceFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6, minimumFractionDigits: 2 });
+
+function bucketKey(def, t) {
+  if (def.bucket === "week") return Math.floor((t + 3 * 86400) / 604800);
+  if (def.bucket === "month") { const d = new Date(t * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); }
+  if (def.bucket) return Math.floor(t / def.bucket);
+  return t;
+}
+
+// Coinbase returns [time, low, high, open, close, volume], newest first. Returns candles oldest first, grouped for the size.
+function groupCandles(raw, def) {
+  const asc = raw.map((c) => ({ t: c[0], low: c[1], high: c[2], open: c[3], close: c[4] })).sort((a, b) => a.t - b.t);
+  const out = new Map();
+  for (const c of asc) {
+    const k = bucketKey(def, c.t);
+    const g = out.get(k);
+    if (!g) out.set(k, { t: c.t, open: c.open, high: c.high, low: c.low, close: c.close });
+    else { g.high = Math.max(g.high, c.high); g.low = Math.min(g.low, c.low); g.close = c.close; }
+  }
+  return [...out.values()];
+}
+
+async function fetchCandles(sym, base, force) {
+  const key = sym + ":" + base;
+  const hit = candleCache[key];
+  if (!force && hit && Date.now() - hit.at < CANDLE_TTL) return hit.raw;
+  const r = await fetch(`https://api.exchange.coinbase.com/products/${sym}-USD/candles?granularity=${base}`);
+  if (!r.ok) throw new Error("candles " + r.status);
+  const raw = await r.json();
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error("no candles");
+  candleCache[key] = { at: Date.now(), raw };
+  return raw;
+}
+
+function renderSizes() {
+  el.sizes.replaceChildren();
+  CANDLE_SIZES.forEach((def, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = def.label;
+    b.setAttribute("aria-pressed", String(i === chartIdx));
+    b.addEventListener("click", () => { chartIdx = i; renderSizes(); loadChart(); });
+    el.sizes.append(b);
+  });
+}
+
+function timeLabel(t, def) {
+  const d = new Date(t * 1000);
+  if (def.label === "1M") return d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+  if (def.base >= 86400 || def.bucket === "week") return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+}
+
+function drawCandles(candles, def) {
+  const W = 360, H = 230, L = 58, R = 8, T = 10, B = 24;
+  const pw = W - L - R, ph = H - T - B;
+  const hi = Math.max(...candles.map((c) => c.high)), lo = Math.min(...candles.map((c) => c.low));
+  const span = hi - lo || hi || 1;
+  const y = (v) => T + (hi - v) / span * ph;
+  const step = pw / candles.length;
+  const bw = Math.max(1, Math.min(14, step * 0.7));
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${def.label} candles`);
+  const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
+  for (const v of [hi, (hi + lo) / 2, lo]) {
+    add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
+    const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
+    t.textContent = chartPriceFmt.format(v);
+  }
+  candles.forEach((c, i) => {
+    const x = L + (i + 0.5) * step;
+    const up = c.close >= c.open;
+    const color = up ? "var(--gain)" : "var(--danger)";
+    add("line", { x1: x, x2: x, y1: y(c.high), y2: y(c.low), stroke: color, "stroke-width": 1 });
+    const top = y(Math.max(c.open, c.close)), bot = y(Math.min(c.open, c.close));
+    add("rect", { x: x - bw / 2, y: top, width: bw, height: Math.max(1, bot - top), fill: color });
+  });
+  const first = add("text", { x: L, y: H - 6 });
+  first.textContent = timeLabel(candles[0].t, def);
+  const last = add("text", { x: W - R, y: H - 6, "text-anchor": "end" });
+  last.textContent = timeLabel(candles[candles.length - 1].t, def);
+  return svg;
+}
+
+async function loadChart(force) {
+  const token = ++chartToken;
+  const def = CANDLE_SIZES[chartIdx];
+  if (!chartSym) { el.chartBox.replaceChildren(text("p", "fine", "Buy a coin to see its chart.")); return; }
+  if (!el.chartBox.querySelector("svg")) el.chartBox.replaceChildren(text("p", "fine", "Loading chart…"));
+  try {
+    const raw = await fetchCandles(chartSym, def.base, force);
+    if (token !== chartToken) return;
+    const candles = groupCandles(raw, def);
+    el.chartBox.replaceChildren(drawCandles(candles, def));
+  } catch (e) {
+    if (token !== chartToken) return;
+    el.chartBox.replaceChildren(text("p", "fine", `Couldn't load the ${chartSym} chart. Check your connection.`));
+  }
+}
+
 // ---- Live prices: Coinbase first, CoinGecko as backup -----------------------
 async function fetchCoinbase(sym) {
   const r = await fetch(`https://api.coinbase.com/v2/prices/${sym}-USD/spot`);
@@ -729,6 +863,7 @@ function render() {
   const sym = latest ? latest.coin : "";
   el.mktLabel.textContent = sym ? `Market price · ${sym}` : "Market price";
   el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting for prices";
+  if (sym !== chartSym) { chartSym = sym; loadChart(); }
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
   for (const sym of Object.keys(by)) {
@@ -911,6 +1046,8 @@ loadLocal();
 render();
 loadBackupSettings();
 setupVoice();
+renderSizes();
+setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
 if (trades.length) loadPrices();
 </script>
 </body>
