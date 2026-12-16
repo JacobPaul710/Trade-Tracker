@@ -61,7 +61,13 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .badge { width: 36px; height: 36px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 600; }
 .holding .name { font-weight: 600; }
 .holding .qty { color: var(--muted); font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
-.holding .avg { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; }
+.holding .avg { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; position: relative; }
+/* The old average floats up and fades when a buy changes it. Green if it went down, red if it went up. */
+.holding .avg .avg-ghost { position: absolute; right: 0; top: 0; pointer-events: none; font-weight: 600; white-space: nowrap; animation: floatAway 1.6s ease-out forwards; }
+.holding .avg .avg-ghost.down { color: var(--gain); }
+.holding .avg .avg-ghost.up { color: var(--danger); }
+@keyframes floatAway { 0% { transform: translateY(0); opacity: 1; } 70% { opacity: 0.6; } 100% { transform: translateY(-40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .holding .avg .avg-ghost { animation: none; opacity: 0; } }
 .holding .avg small { display: block; font-family: Inter, sans-serif; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
 .holding .spent { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
 .holding .live { grid-column: 1 / -1; font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
@@ -222,7 +228,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.4</p>
+  <p class="fine" style="text-align:center">Version 0.5.6</p>
 </main>
 
 <script>
@@ -409,6 +415,7 @@ function renderStaged() {
 function saveStaged() {
   if (!staged.length) return;
   const n = staged.length;
+  const before = averages();
   for (const t of staged) {
     trades.push({ id: newId(), coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, ...whenFields(t.date) });
   }
@@ -416,6 +423,7 @@ function saveStaged() {
   renderStaged();
   setStatus(`Saved ${n} buy${n === 1 ? "" : "s"}.`);
   changed();
+  floatOldAverages(before);
   loadPrices();
 }
 
@@ -468,6 +476,24 @@ function saveLocal() {
 }
 
 // ---- Adding and deleting ----------------------------------------------------
+// The average price per coin for every coin held, as it is right now.
+function averages() {
+  const { by } = summarize(trades);
+  const out = {};
+  for (const sym of Object.keys(by)) out[sym] = by[sym].cost / by[sym].qty;
+  return out;
+}
+// After a save, the old average floats up out of its row and fades. Green if it went down, red if up.
+// render() rebuilds the rows, so the float is kept here and drawn again by render() while it runs.
+const floats = {};
+function floatOldAverages(before) {
+  const after = averages();
+  for (const sym of Object.keys(after)) {
+    if (before[sym] === undefined || Math.abs(after[sym] - before[sym]) < 1e-12) continue;
+    floats[sym] = { text: usdAvg.format(before[sym]), cls: after[sym] < before[sym] ? "down" : "up", until: Date.now() + 1700 };
+  }
+  render();
+}
 function newId() { return crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2); }
 // A buy dated today gets the time it was saved, so buys on the same day sort by time.
 // A buy dated another day is placed at noon on that day.
@@ -488,11 +514,13 @@ function save(e) {
   if (!coin || !(qty > 0) || !(price > 0)) { setStatus("Need a coin, an amount above zero, and a price above zero."); return; }
   const dateStr = el.when.value || ymd(new Date());
   const fee = feeNum(el.fee.value);
+  const before = averages();
   trades.push({ id: newId(), coin, qty, price, fee, ...whenFields(dateStr) });
   el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
   updatePreview();
   setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
   changed();
+  floatOldAverages(before);
   if (!prices[coin]) loadPrices();
 }
 
@@ -658,6 +686,8 @@ function render() {
     const avg = document.createElement("div");
     avg.className = "avg";
     avg.append(usdAvg.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
+    const f = floats[sym];
+    if (f && f.until > Date.now()) avg.append(text("span", "avg-ghost " + f.cls, f.text));
     row.append(text("div", "badge", sym.slice(0, 4)), name, avg, text("div", "spent", `${usdPrecise.format(h.cost)} invested`));
     if (prices[sym]) {
       const value = h.qty * prices[sym].price;
