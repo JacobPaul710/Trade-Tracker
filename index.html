@@ -150,7 +150,8 @@ details.backup > summary { text-align: center; }
 @media (prefers-reduced-motion: reduce) { .toast.show { animation-duration: 1s; } }
 
 /* The backup section is a plain footer, not a card. */
-section[aria-labelledby="backupHead"] { background: none; border: 0; box-shadow: none; padding: 0; text-align: center; }
+.pageFooter { display: grid; justify-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; text-align: center; }
+.footerBackup { width: 100%; max-width: 560px; }
 
 /* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
 @media (min-width: 900px) {
@@ -174,7 +175,7 @@ section[aria-labelledby="backupHead"] { background: none; border: 0; box-shadow:
   section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 2 / span 2; }
   section[aria-labelledby="addHead"] { grid-column: 3; grid-row: 2; }
   section[aria-labelledby="histHead"] { grid-column: 3; grid-row: 3; }
-  section[aria-labelledby="backupHead"] { grid-column: 1 / -1; grid-row: 4; justify-self: center; width: fit-content; min-width: 0; }
+  .wrap > .pageFooter { grid-column: 1 / -1; grid-row: 4; }
 }
 
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
@@ -296,7 +297,11 @@ details[open] summary { margin-bottom: 12px; }
     </details>
   </section>
 
-  <section class="card" aria-labelledby="backupHead">
+
+
+  <p class="notice" id="notice" hidden></p>
+  <footer class="pageFooter">
+    <section class="footerBackup" aria-labelledby="backupHead">
     <details id="backupBox" class="backup">
       <summary id="backupHead">Automatic backup to GitHub</summary>
       <p class="fine">Every change is copied to a private file in your own GitHub repo. If you lose your phone data, use Restore to load it back. Only this phone holds the access token.</p>
@@ -316,9 +321,8 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-
-  <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.8.1</p>
+    <p class="fine" style="text-align:center">Version 0.8.2</p>
+  </footer>
 </main>
 
 <script>
@@ -1137,9 +1141,9 @@ function render() {
   el.tradesMore.replaceChildren();
   const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""));
   if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
-  // The newest four show in the card. The rest open from "Show more".
-  sorted.forEach((t, i) => (i < 4 ? el.trades : el.tradesMore).append(tradeRow(t)));
-  const rest = Math.max(0, sorted.length - 4);
+  // The newest two show in the card. The rest open from "Show more".
+  sorted.forEach((t, i) => (i < 2 ? el.trades : el.tradesMore).append(tradeRow(t)));
+  const rest = Math.max(0, sorted.length - 2);
   el.moreBuys.hidden = rest === 0;
   el.moreSum.textContent = `Show ${rest} more`;
 }
