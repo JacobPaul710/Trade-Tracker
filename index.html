@@ -67,6 +67,8 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg .avg-ghost { color: var(--muted); }
 /* The new average is coloured, with an arrow, for the same six seconds the old one is shown. */
 .holding .avg .arrow { margin-right: 6px; font-size: 12px; }
+.holding .mkt { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; }
+.holding .mkt small { display: block; font-family: Inter, sans-serif; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
 .holding .avg .val { font-weight: 600; }
 .holding .avg .down { color: var(--gain); }
 .holding .avg .up { color: var(--danger); }
@@ -239,7 +241,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.3</p>
+  <p class="fine" style="text-align:center">Version 0.6.4</p>
 </main>
 
 <script>
@@ -718,14 +720,17 @@ function render() {
     } else {
       avg.append(usdAvg.format(h.cost / h.qty));
     }
-    avg.append(text("small", "", "AVG PRICE"));
+    avg.append(text("small", "", "AVG ENTRY PRICE"));
     if (moving) {
       const ghost = text("span", "avg-ghost", f.text);
       ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
       avg.append(ghost);
     }
-    // The coin card shows only the coin and its average entry price.
-    row.append(text("div", "badge", sym.slice(0, 4)), avg);
+    // The coin card: the coin, its average entry price, and the market price right now.
+    const mkt = document.createElement("div");
+    mkt.className = "mkt";
+    mkt.append(prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting", text("small", "", "MARKET PRICE"));
+    row.append(text("div", "badge", sym.slice(0, 4)), avg, mkt);
     el.holdings.append(row);
   }
 
