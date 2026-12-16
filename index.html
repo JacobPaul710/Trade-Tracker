@@ -162,8 +162,11 @@ details[open] summary { margin-bottom: 12px; }
         <label>Amount
           <input id="qty" class="num" type="text" inputmode="decimal" placeholder="0.5">
         </label>
-        <label class="wide">Price per coin (USD)
+        <label>Price per coin (USD)
           <input id="price" class="num" type="text" inputmode="decimal" placeholder="60000">
+        </label>
+        <label>Date bought
+          <input id="when" type="date">
         </label>
       </div>
       <p class="preview"><span>Total paid</span><b id="preview">$0.00</b></p>
@@ -230,7 +233,7 @@ const el = {
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), refreshPrices: $("refreshPrices"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
-  backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
+  when: $("when"), backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
   bkForget: $("bkForget"), bkState: $("bkState")
 };
 
@@ -244,8 +247,38 @@ function showNotice(msg) { el.notice.textContent = msg; el.notice.hidden = !msg;
 
 // Finds the coin, the first number (amount) and the last number (price per coin).
 // "k" and "m" suffixes count as thousands and millions. The result goes into the form for review.
+// Local calendar date as YYYY-MM-DD, the format a date input uses.
+function ymd(d) { return d.toLocaleDateString("en-CA"); }
+
+// Finds a date in spoken or typed text: "today", "yesterday", "January 5", "January 5 2026",
+// "1/5", "1/5/26" or "2026-01-05". Returns the date and the text with that date removed.
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function parseDate(text) {
+  const now = new Date();
+  let m;
+  if ((m = text.match(/\btoday\b/))) return { date: ymd(now), rest: text.replace(m[0], " ") };
+  if ((m = text.match(/\byesterday\b/))) {
+    const d = new Date(now); d.setDate(d.getDate() - 1);
+    return { date: ymd(d), rest: text.replace(m[0], " ") };
+  }
+  if ((m = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))) {
+    return { date: `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`, rest: text.replace(m[0], " ") };
+  }
+  if ((m = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/))) {
+    const mo = MONTHS.indexOf(m[1]) + 1;
+    const y = m[3] || now.getFullYear();
+    return { date: `${y}-${String(mo).padStart(2, "0")}-${m[2].padStart(2, "0")}`, rest: text.replace(m[0], " ") };
+  }
+  if ((m = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/))) {
+    const y = m[3] ? (m[3].length === 2 ? "20" + m[3] : m[3]) : now.getFullYear();
+    return { date: `${y}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`, rest: text.replace(m[0], " ") };
+  }
+  return { date: null, rest: text };
+}
+
 function parseTrade(raw) {
-  const text = raw.toLowerCase();
+  const dp = parseDate(raw.toLowerCase());
+  const text = dp.rest;
   let coin = "", coinPos = Infinity;
   for (const [sym, words] of Object.entries(COINS)) {
     for (const w of words) {
@@ -255,7 +288,7 @@ function parseTrade(raw) {
   }
   const nums = [...text.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?|\.\d+)\s*(k|m)?(?![a-z])/g)]
     .map((m) => parseFloat(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1));
-  return { coin, qty: nums.length ? nums[0] : null, price: nums.length > 1 ? nums[nums.length - 1] : null };
+  return { coin, qty: nums.length ? nums[0] : null, price: nums.length > 1 ? nums[nums.length - 1] : null, date: dp.date };
 }
 
 function readUtter() {
@@ -264,6 +297,7 @@ function readUtter() {
   if (p.coin) el.coin.value = p.coin;
   if (p.qty != null) el.qty.value = String(p.qty);
   if (p.price != null) el.price.value = String(p.price);
+  if (p.date) el.when.value = p.date;
   setStatus(p.coin && p.qty != null && p.price != null
     ? "Check the coin, amount and price, then save."
     : "Couldn't find all three. Fill in what's missing.");
@@ -299,8 +333,9 @@ function save(e) {
   const coin = el.coin.value.trim().toUpperCase();
   const qty = num(el.qty.value), price = num(el.price.value);
   if (!coin || !(qty > 0) || !(price > 0)) { setStatus("Need a coin, an amount above zero, and a price above zero."); return; }
-  trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)), coin, qty, price, at: new Date().toISOString() });
-  el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = "";
+  const dateStr = el.when.value || ymd(new Date());
+  trades.push({ id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)), coin, qty, price, at: new Date(dateStr + "T12:00:00").toISOString() });
+  el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.when.value = ymd(new Date());
   updatePreview();
   setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
   changed();
@@ -599,6 +634,7 @@ el.bkForget.addEventListener("click", () => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(backupTimer); if (readSettings()?.token) backupNow(); } });
 setInterval(() => { if (!document.hidden && trades.length) loadPrices(); }, 60000);
 
+el.when.value = ymd(new Date());
 loadLocal();
 render();
 loadBackupSettings();
