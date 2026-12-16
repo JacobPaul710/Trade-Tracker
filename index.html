@@ -69,7 +69,8 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg .arrow { margin-right: 6px; font-size: 12px; }
 .holding .buyto { grid-column: 1 / -1; font-size: 13px; color: var(--muted); padding-top: 6px; }
 .holding .buyto small { display: block; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
-.holding .buyto .buyto-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.holding .buyto .buyto-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-top: 2px; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.holding .buyto .buyto-row small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; }
 .mkts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
 .mkts .mi { font-variant-numeric: tabular-nums; }
 .mkts .sym { font-weight: 600; color: var(--ink); }
@@ -249,7 +250,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.17</p>
+  <p class="fine" style="text-align:center">Version 0.6.18</p>
 </main>
 
 <script>
@@ -529,7 +530,10 @@ function buyToLine(sym, h) {
   line.append(text("small", "", "TARGET AVERAGE PRICE"));
   const row = document.createElement("div");
   row.className = "buyto-row";
-  row.append(text("span", "", `${qtyRound.format(x)} ${sym}`), text("span", "", usdAvg.format(P)));
+  // The amount on the left, with its dollar value in parentheses right beneath it.
+  const amt = document.createElement("div");
+  amt.append(text("span", "", `${qtyRound.format(x)} ${sym}`), text("small", "", `(${usd.format(x * P)})`));
+  row.append(amt, text("span", "", usdAvg.format(P)));
   line.append(row);
   return line;
 }
