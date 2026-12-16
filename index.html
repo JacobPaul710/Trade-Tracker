@@ -64,8 +64,12 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 500; position: relative; }
 /* The old average floats up and fades when a buy changes it. Green if it went down, red if it went up. */
 .holding .avg .avg-ghost { position: absolute; right: 0; top: -24px; pointer-events: none; font-weight: 600; font-size: 13px; white-space: nowrap; animation: floatAway 6s linear forwards; }
-.holding .avg .avg-ghost.down { color: var(--gain); }
-.holding .avg .avg-ghost.up { color: var(--danger); }
+.holding .avg .avg-ghost { color: var(--muted); }
+/* The new average is coloured, with an arrow, for the same six seconds the old one is shown. */
+.holding .avg .arrow { margin-right: 6px; font-size: 12px; }
+.holding .avg .val { font-weight: 600; }
+.holding .avg .down { color: var(--gain); }
+.holding .avg .up { color: var(--danger); }
 /* Sits in the row above the new average for five seconds, then floats up and fades over the last second. */
 @keyframes floatAway { 0%, 83% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .holding .avg .avg-ghost { animation: none; opacity: 0; } }
@@ -235,7 +239,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.2</p>
+  <p class="fine" style="text-align:center">Version 0.6.3</p>
 </main>
 
 <script>
@@ -516,6 +520,8 @@ function floatOldAverages(before) {
     floats[sym] = { text: usdAvg.format(before[sym]), cls: after[sym] < before[sym] ? "down" : "up", until: Date.now() + 6000 };
   }
   render();
+  // Puts the colour and arrow back to normal when the six seconds are up.
+  setTimeout(render, 6100);
 }
 function newId() { return crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2); }
 // A buy dated today gets the time it was saved, so buys on the same day sort by time.
@@ -705,10 +711,16 @@ function render() {
     row.className = "holding";
     const avg = document.createElement("div");
     avg.className = "avg";
-    avg.append(usdAvg.format(h.cost / h.qty), text("small", "", "AVG PRICE"));
     const f = floats[sym];
-    if (f && f.until > Date.now()) {
-      const ghost = text("span", "avg-ghost " + f.cls, f.text);
+    const moving = f && f.until > Date.now();
+    if (moving) {
+      avg.append(text("span", "arrow " + f.cls, f.cls === "down" ? "▼" : "▲"), text("span", "val " + f.cls, usdAvg.format(h.cost / h.qty)));
+    } else {
+      avg.append(usdAvg.format(h.cost / h.qty));
+    }
+    avg.append(text("small", "", "AVG PRICE"));
+    if (moving) {
+      const ghost = text("span", "avg-ghost", f.text);
       ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
       avg.append(ghost);
     }
