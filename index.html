@@ -144,12 +144,12 @@ details[open] summary { margin-bottom: 12px; }
     <div>
       <h2 id="totalsHead">Total invested</h2>
       <span class="big" id="totalUsd">$0.00</span>
-      <div class="mkts" id="mktPrices"></div>
     </div>
     <div class="metrics">
       <div class="metric"><span class="label">Total coins held</span><strong id="coinsHeld">0</strong></div>
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label">Unrealized P/L</span><strong id="plUsd">Waiting for prices</strong></div>
+      <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
     </div>
     <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
   </section>
@@ -243,7 +243,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.6.7</p>
+  <p class="fine" style="text-align:center">Version 0.6.8</p>
 </main>
 
 <script>
@@ -275,7 +275,7 @@ const $ = (id) => document.getElementById(id);
 const el = {
   mic: $("mic"), micHint: $("micHint"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
-  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktPrices: $("mktPrices"),
+  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), livePrice: $("livePrice"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
@@ -690,14 +690,11 @@ function render() {
   const { by, total } = summarize(trades);
   el.totalUsd.textContent = usd.format(total);
   el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
-  // Market price for each coin held, under the total invested.
-  el.mktPrices.replaceChildren();
-  for (const sym of Object.keys(by)) {
-    const item = document.createElement("div");
-    item.className = "mi";
-    item.append(text("span", "sym", sym + " "), text("span", "px", prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting"));
-    el.mktPrices.append(item);
-  }
+  // The fourth tile: the market price of the coin in the most recent buy.
+  const latest = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""))[0];
+  const sym = latest ? latest.coin : "";
+  el.mktLabel.textContent = sym ? `Market price · ${sym}` : "Market price";
+  el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting for prices";
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
   for (const sym of Object.keys(by)) {
@@ -736,8 +733,8 @@ function render() {
       ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
       avg.append(ghost);
     }
-    // The coin card shows the coin and its average entry price.
-    row.append(text("div", "badge", sym.slice(0, 4)), avg);
+    // The coin card shows the logo, the coin's name, and the average entry price.
+    row.append(text("div", "badge", sym.slice(0, 4)), text("div", "name", sym), avg);
     el.holdings.append(row);
   }
 
