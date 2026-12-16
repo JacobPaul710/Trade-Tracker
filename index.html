@@ -72,14 +72,14 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg small { display: block; font-family: Inter, sans-serif; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
 .holding .spent { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
 .holding .live { grid-column: 1 / -1; font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
-.micRow { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.micRow { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .mic { flex: 0 0 auto; width: 72px; height: 72px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; position: relative; box-shadow: 0 8px 24px -8px var(--accent); }
 .mic.on { background: var(--live); box-shadow: 0 8px 24px -8px var(--live); }
 .mic.on::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px solid var(--live); animation: pulse 1.4s ease-out infinite; }
 @keyframes pulse { from { opacity: 0.8; transform: scale(0.96); } to { opacity: 0; transform: scale(1.14); } }
 @media (prefers-reduced-motion: reduce) { .mic.on::after { animation: none; } }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hint { margin: 0; color: var(--muted); font-size: 14px; flex: 1 1 180px; }
+.hint { margin: 0; color: var(--muted); font-size: 14px; }
 label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
 input, textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface-2); border: 1px solid transparent; border-radius: 12px; padding: 12px 14px; width: 100%; min-width: 0; transition: border-color 0.15s, background 0.15s; }
 input:focus, textarea:focus { background: var(--surface); border-color: var(--accent); outline: none; }
@@ -118,7 +118,6 @@ details[open] summary { margin-bottom: 12px; }
   <header class="header">
     <div>
       <h1>Cost basis</h1>
-      <p class="sub">Say a buy, or type it. Averages update as you go.</p>
     </div>
     <span class="pill off" id="liveBadge"><span class="dot"></span><span id="liveText">Prices off</span></span>
   </header>
@@ -134,11 +133,7 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label">Unrealized P/L</span><strong id="plUsd">Waiting for prices</strong></div>
     </div>
-    <div class="row-actions">
-      <button class="btn" id="refreshPrices" type="button">Refresh prices</button>
-    </div>
     <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
-    <p class="fine">Unrealized means what your coins are worth now compared with what you paid. Nothing is realized until you record a sale.</p>
   </section>
 
   <section class="card" aria-labelledby="holdHead">
@@ -152,7 +147,7 @@ details[open] summary { margin-bottom: 12px; }
 
     <div class="micRow" style="margin-top:14px">
       <button class="mic" id="mic" type="button" aria-pressed="false" hidden>Tap to talk</button>
-      <p class="hint" id="micHint">Say something like “I bought 0.5 bitcoin for 60,000 dollars.”</p>
+      <p class="hint" id="micHint"></p>
     </div>
 
     <label style="margin-top:16px">
@@ -229,7 +224,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.5.9</p>
+  <p class="fine" style="text-align:center">Version 0.6.0</p>
 </main>
 
 <script>
@@ -262,7 +257,7 @@ const el = {
   mic: $("mic"), micHint: $("micHint"), utter: $("utter"), read: $("read"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinCount: $("coinCount"), tradeCount: $("tradeCount"),
-  marketUsd: $("marketUsd"), plUsd: $("plUsd"), refreshPrices: $("refreshPrices"), priceNote: $("priceNote"),
+  marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), livePrice: $("livePrice"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
@@ -548,7 +543,7 @@ function setupVoice() {
     el.mic.textContent = v ? "Stop" : "Tap to talk";
     el.mic.classList.toggle("on", v);
     el.mic.setAttribute("aria-pressed", String(v));
-    el.micHint.textContent = v ? "Listening. Say the buy, then tap Stop." : "Say something like “I bought 0.5 bitcoin for 60,000 dollars.”";
+    el.micHint.textContent = v ? "Listening. Say the buy, then tap Stop." : "";
   };
   rec.onresult = (ev) => {
     let interim = "", finalText = base;
@@ -600,7 +595,6 @@ async function fetchGecko(ids) {
 async function loadPrices(extra = []) {
   const held = [...new Set([...trades.map((t) => t.coin), ...extra])];
   if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNote.textContent = priceNote; render(); return; }
-  el.refreshPrices.disabled = true;
   priceNote = "Getting live prices…";
   el.priceNote.textContent = priceNote;
   const next = {};
@@ -630,11 +624,10 @@ async function loadPrices(extra = []) {
     el.liveBadge.classList.remove("off");
     el.liveText.textContent = "Live · " + time;
   } else {
-    priceNote = "Couldn't reach live prices. Check your connection, then tap Refresh prices.";
+    priceNote = "Couldn't reach live prices. Check your connection. Prices retry every minute.";
     el.liveBadge.classList.add("off");
     el.liveText.textContent = "Prices off";
   }
-  el.refreshPrices.disabled = false;
   el.priceNote.textContent = priceNote;
   render();
 }
@@ -813,7 +806,6 @@ el.clear.addEventListener("click", () => { el.utter.value = ""; el.coin.value = 
 el.read.addEventListener("click", readUtter);
 [el.coin, el.qty, el.price, el.fee].forEach((i) => i.addEventListener("input", updatePreview));
 el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
-el.refreshPrices.addEventListener("click", loadPrices);
 el.saveAll.addEventListener("click", saveStaged);
 el.discardAll.addEventListener("click", () => { staged = []; renderStaged(); setStatus("Discarded."); });
 el.bkSave.addEventListener("click", () => {
