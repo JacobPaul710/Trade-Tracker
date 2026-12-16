@@ -131,17 +131,17 @@ textarea { resize: vertical; min-height: 68px; }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .status { margin: 0; font-size: 14px; color: var(--muted); min-height: 1.4em; }
 .trades { list-style: none; margin: 8px 0 0; padding: 0; }
-.trade { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.trade { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
 .trade:first-child { border-top: 0; }
 .trade .what { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: anywhere; }
-.trade .when { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
-.trade .del { grid-column: 2; justify-self: end; font: inherit; font-size: 12px; font-weight: 500; color: var(--danger); background: none; border: 0; padding: 4px 0; cursor: pointer; }
+.trade .when { font-size: 12px; color: var(--muted); margin-top: 1px; }
+.trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; grid-column: 2; grid-row: 1; }
+.trade .del { grid-column: 3; grid-row: 1; justify-self: end; font: inherit; font-size: 12px; font-weight: 500; color: var(--danger); background: none; border: 0; padding: 4px 0; cursor: pointer; }
 .empty { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
-details.buys > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; padding: 4px 0; text-align: center; position: relative; }
-details.buys > summary::-webkit-details-marker { display: none; }
-details.buys > summary::after { content: "▾"; position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); }
-details.buys[open] > summary::after { content: "▴"; }
+details.moreBuys > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; padding: 4px 0; text-align: center; position: relative; }
+details.moreBuys > summary::-webkit-details-marker { display: none; }
+details.moreBuys > summary { margin-top: 8px; color: var(--accent); font-size: 14px; }
+
 details.backup > summary { text-align: center; }
 /* A quick confirmation after a save: shows for about half a second, then goes. */
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600; text-align: center; pointer-events: none; opacity: 0; }
@@ -288,9 +288,11 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <section class="card" aria-labelledby="histHead">
-    <details class="buys" id="buysBox">
-      <summary id="buysSum">Buys</summary>
-      <ul class="trades" id="trades"></ul>
+    <h2 id="histHead"><span id="buysSum">Buys</span></h2>
+    <ul class="trades" id="trades"></ul>
+    <details class="moreBuys" id="moreBuys" hidden>
+      <summary id="moreSum">Show more</summary>
+      <ul class="trades" id="tradesMore"></ul>
     </details>
   </section>
 
@@ -316,7 +318,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <p class="notice" id="notice" hidden></p>
-  <p class="fine" style="text-align:center">Version 0.7.9</p>
+  <p class="fine" style="text-align:center">Version 0.8.1</p>
 </main>
 
 <script>
@@ -347,6 +349,7 @@ const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
   mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
   marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
@@ -1131,23 +1134,30 @@ function render() {
   }
 
   el.trades.replaceChildren();
+  el.tradesMore.replaceChildren();
   const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""));
   if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
-  for (const t of sorted) {
-    const li = document.createElement("li");
-    li.className = "trade";
-    const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
-      + (t.timed ? " · " + new Date(t.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "") : "";
-    const left = document.createElement("div");
-    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
-      text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
-    li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
-    const del = text("button", "del", "Delete");
-    del.type = "button";
-    del.addEventListener("click", () => removeTrade(t.id, del));
-    li.append(del);
-    el.trades.append(li);
-  }
+  // The newest four show in the card. The rest open from "Show more".
+  sorted.forEach((t, i) => (i < 4 ? el.trades : el.tradesMore).append(tradeRow(t)));
+  const rest = Math.max(0, sorted.length - 4);
+  el.moreBuys.hidden = rest === 0;
+  el.moreSum.textContent = `Show ${rest} more`;
+}
+
+function tradeRow(t) {
+  const li = document.createElement("li");
+  li.className = "trade";
+  const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+    + (t.timed ? " · " + new Date(t.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "") : "";
+  const left = document.createElement("div");
+  left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
+    text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
+  li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
+  const del = text("button", "del", "Delete");
+  del.type = "button";
+  del.addEventListener("click", () => removeTrade(t.id, del));
+  li.append(del);
+  return li;
 }
 
 // ---- GitHub backup ----------------------------------------------------------
