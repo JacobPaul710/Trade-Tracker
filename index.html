@@ -464,7 +464,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.50</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.51</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1561,7 +1561,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.50";
+const APP_VERSION = "0.8.51";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2377,7 +2377,7 @@ function renderSignals() {
   el.sigNewsHead.hidden = !(sig.news?.top || []).length;
   const newsNote = sig.newsState === "ok" ? "Headlines come from Reddit and are checked every 10 minutes."
     : sig.newsState === "failed" ? "Couldn't reach Reddit, so news isn't counted right now." : "Checking Reddit headlines…";
-  el.sigNote.textContent = `This is a rules-based read of the chart, the market and the news. It can be wrong, and you decide. Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
+  el.sigNote.textContent = `Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
   done();
 }
 
