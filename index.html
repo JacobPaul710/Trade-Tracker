@@ -158,12 +158,13 @@ details.backup > summary { text-align: center; }
 
 /* The backup section is a plain footer, not a card. */
 .pageFooter { display: grid; justify-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; text-align: center; }
+.verBtn { font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; padding: 4px 8px; cursor: pointer; }
 .footerBackup { width: 100%; max-width: 560px; }
 
 /* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
 @media (min-width: 900px) {
   body { font-size: 17px; }
-  .wrap { max-width: 1440px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-block: 20px 24px; }
+  .wrap { max-width: 1440px; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; padding-block: 20px 24px; }
   .wrap > .header { grid-column: 1 / -1; grid-row: 1; }
   .wrap > p.fine:last-child { grid-column: 1 / -1; grid-row: 5; text-align: center; }
   h1 { font-size: 34px; }
@@ -177,13 +178,9 @@ details.backup > summary { text-align: center; }
   .holding .buyto { font-size: 15px; }
   .holding .buyto .buyto-row { font-size: 18px; }
   .sizeList button { font-size: 15px; }
-  section[aria-labelledby="totalsHead"] { grid-column: 1; grid-row: 2; }
-  section[aria-labelledby="holdHead"] { grid-column: 1; grid-row: 3; margin-top: -16px; }
-  section[aria-labelledby="portHead"] { grid-column: 2; grid-row: 2; }
-  section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 3; }
-  section[aria-labelledby="addHead"] { grid-column: 3; grid-row: 2; }
-  section[aria-labelledby="histHead"] { grid-column: 3; grid-row: 3; }
-  .wrap > .pageFooter { grid-column: 1 / -1; grid-row: 4; }
+  section[aria-labelledby="totalsHead"], section[aria-labelledby="addHead"], section[aria-labelledby="histHead"] { grid-column: span 2; }
+  section[aria-labelledby="portHead"], section[aria-labelledby="chartHead"] { grid-column: span 3; }
+  .wrap > .pageFooter { grid-column: 1 / -1; }
 }
 
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
@@ -214,39 +211,9 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Total coins held</span><strong id="coinsHeld">0</strong></div>
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
-      <div class="metric"><span class="label">Unrealized P/L</span><strong id="plUsd">Waiting for prices</strong></div>
+      <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
     </div>
     <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
-  </section>
-
-  <section class="card" aria-labelledby="holdHead">
-    <h2 id="holdHead">Average price by coin</h2>
-    <div class="holdings" id="holdings"></div>
-    <p class="empty" id="holdEmpty">No buys yet. Add one below.</p>
-  </section>
-
-  <section class="card" aria-labelledby="portHead">
-    <h2 id="portHead">Portfolio P/L</h2>
-    <p class="portSum" id="portSum"></p>
-    <div class="chartBox" id="portBox"><p class="fine">Add a buy to see your profit and loss.</p></div>
-    <p class="fine" id="portBE"></p>
-  </section>
-
-  <section class="card" aria-labelledby="chartHead">
-    <h2 id="chartHead">XLM Price</h2>
-    <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
-    <details class="indicators" id="indicators">
-      <summary>Indicators</summary>
-      <div class="indMenu" id="indMenu"></div>
-    </details>
-    <div class="zoom" role="group" aria-label="Zoom">
-      <button type="button" id="panOlderBtn" aria-label="Earlier">‹</button>
-      <button type="button" id="panNewerBtn" aria-label="Later">›</button>
-      <button type="button" id="zoomOutBtn" aria-label="Zoom out">−</button>
-      <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
-      <button type="button" id="zoomAllBtn">All</button>
-    </div>
-    <div class="chartBox" id="chartBox"><p class="fine" id="chartNote">Buy a coin to see its chart.</p></div>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -312,6 +279,30 @@ details[open] summary { margin-bottom: 12px; }
     </details>
   </section>
 
+  <section class="card" aria-labelledby="portHead">
+    <h2 id="portHead">Portfolio value</h2>
+    <p class="portSum" id="portSum"></p>
+    <div class="chartBox" id="portBox"><p class="fine">Add a buy to see your profit and loss.</p></div>
+    <p class="fine" id="portKey">Solid line: what your coins are worth. Dashed line: what you paid.</p>
+  </section>
+
+  <section class="card" aria-labelledby="chartHead">
+    <h2 id="chartHead">XLM Price</h2>
+    <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
+    <details class="indicators" id="indicators">
+      <summary>Indicators</summary>
+      <div class="indMenu" id="indMenu"></div>
+    </details>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button type="button" id="panOlderBtn" aria-label="Earlier">‹</button>
+      <button type="button" id="panNewerBtn" aria-label="Later">›</button>
+      <button type="button" id="zoomOutBtn" aria-label="Zoom out">−</button>
+      <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
+      <button type="button" id="zoomAllBtn">All</button>
+    </div>
+    <div class="chartBox" id="chartBox"><p class="fine" id="chartNote">Buy a coin to see its chart.</p></div>
+  </section>
+
 
 
   <p class="notice" id="notice" hidden></p>
@@ -336,7 +327,8 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <p class="fine" style="text-align:center">Version 0.8.4</p>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.5</button>
+    <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
 
@@ -367,11 +359,11 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), portBE: $("portBE"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), verBtn: $("verBtn"), verState: $("verState"), portKey: $("portKey"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
-  preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
-  holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
-  marketUsd: $("marketUsd"), plUsd: $("plUsd"), priceNote: $("priceNote"),
+  preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
+  totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
+  marketUsd: $("marketUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
@@ -1132,7 +1124,7 @@ const PORT_TTL = 60000;
 
 async function loadPortfolio(force) {
   const token = ++portToken;
-  if (!trades.length) { el.portBox.replaceChildren(text("p", "fine", "Add a buy to see your profit and loss.")); el.portSum.textContent = ""; el.portBE.textContent = ""; return; }
+  if (!trades.length) { el.portBox.replaceChildren(text("p", "fine", "Add a buy to see your portfolio.")); el.portSum.textContent = ""; return; }
   const coins = [...new Set(trades.map((t) => t.coin))];
   const key = trades.map((t) => t.id).join(",");
   if (!force && portBars && key === portKey && Date.now() - portAt < PORT_TTL) { drawPortfolio(portBars); return; }
@@ -1164,8 +1156,6 @@ async function loadPortfolio(force) {
     }
     portBars = bars; portKey = key; portAt = Date.now();
     drawPortfolio(bars);
-    // The break-even price for each coin held: its average entry price.
-    el.portBE.textContent = coins.map((sym) => `Break-even ${sym}: ${usdAvg.format(avgEntry(sym))}`).join("  ·  ");
   } catch (e) {
     if (token !== portToken) return;
     el.portBox.replaceChildren(text("p", "fine", "Couldn't load your profit and loss. Check your connection."));
@@ -1175,33 +1165,36 @@ async function loadPortfolio(force) {
 function drawPortfolio(bars) {
   const W = 360, H = 260, L = 62, R = 8, T = 10, B = 40;
   const pw = W - L - R, ph = H - T - B;
-  const vals = bars.map((b) => b.pl);
-  const hi0 = Math.max(0, ...vals), lo0 = Math.min(0, ...vals);
+  const all = bars.flatMap((b) => [b.value, b.cost]);
+  const hi0 = Math.max(0, ...all), lo0 = Math.min(0, ...all);
   const pad = (hi0 - lo0 || 1) * 0.08;
   const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
   const y = (v) => T + (hi - v) / span * ph;
   const step = pw / bars.length;
-  const bw = Math.max(1, Math.min(14, step * 0.7));
+  const xAt = (i) => L + (i + 0.5) * step;
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Profit and loss over time");
+  svg.setAttribute("aria-label", "Portfolio value compared with total invested");
   const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
   for (const v of niceTicks(lo, hi, 6)) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
     const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
     t.textContent = usd.format(v);
   }
+  // Total invested: a stepped dashed line that moves up on each buy day.
+  let inv = "";
   bars.forEach((b, i) => {
-    const x = L + (i + 0.5) * step;
-    const top = y(Math.max(0, b.pl)), bot = y(Math.min(0, b.pl));
-    add("rect", { x: x - bw / 2, y: top, width: bw, height: Math.max(1, bot - top), fill: b.pl >= 0 ? "var(--gain)" : "var(--danger)" });
+    const x = xAt(i);
+    inv += i === 0 ? `M${x},${y(b.cost)}` : ` L${x},${y(bars[i - 1].cost)} L${x},${y(b.cost)}`;
   });
-  add("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "var(--ink)", "stroke-width": 1, opacity: 0.6 });
+  add("path", { d: inv, fill: "none", stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "5 4" });
+  // Market value: a solid line through each day's value.
+  add("path", { d: bars.map((b, i) => `${i ? "L" : "M"}${xAt(i)},${y(b.value)}`).join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round" });
   let lastX = -1e9;
   bars.forEach((b, i) => {
-    const x = L + (i + 0.5) * step;
+    const x = xAt(i);
     if (x - lastX < 56) return;
     lastX = x;
     const t = add("text", { x, y: H - 8, "text-anchor": "middle" });
@@ -1209,10 +1202,42 @@ function drawPortfolio(bars) {
   });
   el.portBox.replaceChildren(svg);
   const cur = bars[bars.length - 1];
-  const pct = cur.cost > 0 ? (cur.pl / cur.cost) * 100 : 0;
-  el.portSum.textContent = `${cur.pl >= 0 ? "+" : ""}${usd.format(cur.pl)} (${pctFmt.format(pct)}%)`;
-  el.portSum.className = "portSum " + (cur.pl >= 0 ? "gain" : "danger");
+  const pl = cur.value - cur.cost;
+  const pct = cur.cost > 0 ? (pl / cur.cost) * 100 : 0;
+  el.portSum.textContent = `${pl >= 0 ? "+" : ""}${usd.format(pl)} (${pctFmt.format(pct)}%)`;
+  el.portSum.className = "portSum " + (pl >= 0 ? "gain" : "danger");
 }
+
+// The version button: fetch the published page and compare its version with this one.
+const APP_VERSION = "0.8.5";
+function isNewer(current, other) {
+  const a = current.split(".").map(Number), b = other.split(".").map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (b[i] || 0) - (a[i] || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+el.verBtn.addEventListener("click", async () => {
+  el.verState.hidden = false;
+  el.verState.textContent = "Checking GitHub…";
+  try {
+    const url = new URL("index.html", location.href);
+    url.searchParams.set("check", Date.now());
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error("status " + res.status);
+    const m = (await res.text()).match(/class="verBtn"[^>]*>Version (\d+(?:\.\d+)+)/);
+    if (!m) throw new Error("no version found");
+    if (isNewer(APP_VERSION, m[1])) {
+      el.verState.textContent = `Version ${m[1]} is on GitHub. Reloading…`;
+      setTimeout(() => location.replace(url), 800);
+    } else {
+      el.verState.textContent = `You have the latest version (${APP_VERSION}).`;
+    }
+  } catch (e) {
+    el.verState.textContent = "Couldn't reach GitHub. Check your connection.";
+  }
+});
 
 function render() {
   el.buysSum.textContent = `Buys (${trades.length})`;
@@ -1233,43 +1258,13 @@ function render() {
   }
   if (priced) {
     el.marketUsd.textContent = usd.format(marketValue);
-    const pl = marketValue - costWithPrice;
-    el.plUsd.textContent = signed(pl);
-    el.plUsd.className = pl >= 0 ? "pl-up" : "pl-down";
   } else {
     el.marketUsd.textContent = trades.length ? "Waiting…" : "$0.00";
-    el.plUsd.textContent = trades.length ? "Waiting…" : "$0.00";
-    el.plUsd.className = "";
   }
 
-  el.holdings.replaceChildren();
-  const syms = Object.keys(by).sort();
-  el.holdEmpty.hidden = syms.length > 0;
-  for (const sym of syms) {
-    const h = by[sym];
-    const row = document.createElement("div");
-    row.className = "holding";
-    const avg = document.createElement("div");
-    avg.className = "avg";
-    const f = floats[sym];
-    const moving = f && f.until > Date.now();
-    if (moving) {
-      const arrow = f.cls === "down" ? "▼" : "▲";
-      const label = f.pct == null ? arrow : `${arrow} ${pctFmt.format(f.pct)}%`;
-      avg.append(text("span", "arrow " + f.cls, label), text("span", "val " + f.cls, usdAvg.format(h.cost / h.qty)));
-    } else {
-      avg.append(usdAvg.format(h.cost / h.qty));
-    }
-    avg.append(text("small", "", "AVG ENTRY PRICE"));
-    if (moving) {
-      const ghost = text("span", "avg-ghost", f.text);
-      ghost.style.animationDelay = `-${Date.now() - (f.until - 6000)}ms`;
-      avg.append(ghost);
-    }
-    // The coin card shows the logo, the coin's name, and the average entry price.
-    row.append(text("div", "badge", sym.slice(0, 4)), text("div", "name", sym), avg, buyToLine(sym, h));
-    el.holdings.append(row);
-  }
+  const avgRow = sym && by[sym] ? by[sym] : null;
+  el.avgLabel.textContent = sym ? `Average entry · ${sym}` : "Average entry";
+  el.avgPrice.textContent = avgRow ? usdAvg.format(avgRow.cost / avgRow.qty) : "—";
 
   el.trades.replaceChildren();
   el.tradesMore.replaceChildren();
