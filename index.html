@@ -488,7 +488,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.66</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.67</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -696,12 +696,15 @@ function parseScreenshot(raw, defaultSide = "buy") {
   const priceLine = (filledIdx >= 0 ? lines.slice(filledIdx + 1, execIdx >= 0 ? execIdx : lines.length).find((l) => /\$\s*\d+\.\d+/.test(l)) : null) || lines.find((l) => /\bprice\b/i.test(l) && /\$\s*\d+\.\d+/.test(l));
   let price = priceLine ? Number(priceLine.match(/\$\s*(\d+\.\d+)/)[1]) : NaN;
   const subM = firstMatch(/subtotal\s*\$?\s*([\d.,]+)/i);
-  const feeM = firstMatch(/\bfee\b[^0-9$\n]{0,14}\$?\s*([\d.]+)/i);
+  const feeM = firstMatch(/\bfee\b[^0-9$\n]{0,14}\$?\s*(\d[\d,]*\.?\d*)/i);
   const execM = firstMatch(/executed\s+([\d.,]+)/i);
   // Amount: the Executed line. If the reading dropped the decimal point, place it so the amount matches Subtotal divided by Price.
   let qty = NaN;
   // A sell screenshot may use other labels, so these are read too: "Price" or "Average price", "Filled", "Amount" or "Sold" with a coin name.
   const sums = [...raw.matchAll(/\b(?:subtotal|total|proceeds|received|you\s+get)\b\s*\$?\s*([\d,]+\.?\d*)/gi)].map((m) => Number(m[1].replace(/,/g, ""))).filter((v) => v > 0);
+  // On a small photo the reader can put the labels in one column and the values in another. Every dollar amount in order is kept too.
+  const dollars = [...raw.matchAll(/\$\s*(\d[\d,]*[.:]\d+)/g)].map((m) => Number(m[1].replace(/,/g, "").replace(":", "."))).filter((v) => v > 0);
+  if (!sums.length && dollars.length > 1) sums.push(Math.max(...dollars));
   let px = price;
   if (!(px > 0)) {
     const pl = lines.find((l) => /\b(avg\.?|average|filled|unit)?\s*price\b/i.test(l) && /\$\s*\d/.test(l));
@@ -758,7 +761,12 @@ function parseScreenshot(raw, defaultSide = "buy") {
   }
   const coin = coinM ? coinM[1].toUpperCase() : (Object.keys(COINS).find((c) => new RegExp("\\b" + c + "\\b").test(raw)) || null);
   const side = sideM ? (/^(sold|sell)$/i.test(sideM[1]) ? "sell" : "buy") : defaultSide;
-  const fee = feeM ? Number(feeM[1]) : 0;
+  let fee = feeM ? Number(feeM[1].replace(/,/g, "")) : 0;
+  if (!feeM && /\bfee\b/i.test(raw) && subV > 0) {
+    // The fee is the small dollar amount that is neither the price nor the total.
+    const cand = dollars.filter((v) => v < 0.05 * subV && !(price > 0 && Math.abs(v - price) / price < 0.02));
+    if (cand.length) fee = cand[0];
+  }
   if (!coin) missing.push("coin");
   if (!date) missing.push("date");
   if (!(price > 0)) missing.push("price");
@@ -1629,7 +1637,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.66";
+const APP_VERSION = "0.8.67";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
