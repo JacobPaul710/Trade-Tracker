@@ -71,10 +71,11 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .avg .avg-ghost { color: var(--muted); }
 /* The new average is coloured, with an arrow, for the same six seconds the old one is shown. */
 .holding .avg .arrow { margin-right: 6px; font-size: 12px; }
-.holding .buyto { grid-column: 1 / -1; font-size: 13px; color: var(--muted); padding-top: 6px; }
-.holding .buyto small { display: block; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
-.holding .buyto .buyto-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-top: 2px; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.holding .buyto .buyto-row small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; }
+.targets { margin-top: 14px; display: grid; gap: 10px; }
+.buyto { grid-column: 1 / -1; font-size: 13px; color: var(--muted); padding-top: 6px; }
+.buyto small { display: block; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.buyto .buyto-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-top: 2px; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.buyto .buyto-row small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; }
 .mkts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
 .mkts .mi { font-variant-numeric: tabular-nums; }
 .mkts .sym { font-weight: 600; color: var(--ink); }
@@ -175,8 +176,8 @@ details.backup > summary { text-align: center; }
   .card { padding: 22px; }
   .holding { padding: 16px 0; }
   .holding .avg { font-size: 20px; }
-  .holding .buyto { font-size: 15px; }
-  .holding .buyto .buyto-row { font-size: 18px; }
+  .buyto { font-size: 15px; }
+  .buyto .buyto-row { font-size: 18px; }
   .sizeList button { font-size: 15px; }
   section[aria-labelledby="totalsHead"], section[aria-labelledby="addHead"], section[aria-labelledby="histHead"] { grid-column: span 2; }
   section[aria-labelledby="portHead"], section[aria-labelledby="chartHead"] { grid-column: span 3; }
@@ -213,6 +214,7 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
     </div>
+    <div class="targets" id="targets"></div>
     <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
   </section>
 
@@ -327,7 +329,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.5</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.6</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -363,7 +365,7 @@ const el = {
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
   totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
-  marketUsd: $("marketUsd"), priceNote: $("priceNote"),
+  marketUsd: $("marketUsd"), priceNote: $("priceNote"), targets: $("targets"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
@@ -1209,7 +1211,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.5";
+const APP_VERSION = "0.8.6";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1262,6 +1264,8 @@ function render() {
     el.marketUsd.textContent = trades.length ? "Waiting…" : "$0.00";
   }
 
+  // Buy-to target for each coin held, at the bottom of the total invested card.
+  el.targets.replaceChildren(...Object.keys(by).sort().map((c) => buyToLine(c, by[c])));
   const avgRow = sym && by[sym] ? by[sym] : null;
   el.avgLabel.textContent = sym ? `Average entry · ${sym}` : "Average entry";
   el.avgPrice.textContent = avgRow ? usdAvg.format(avgRow.cost / avgRow.qty) : "—";
