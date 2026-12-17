@@ -297,7 +297,7 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <section class="card" aria-labelledby="portHead">
-    <h2 id="portHead">Portfolio value</h2>
+    <h2 id="portHead">Profit and loss</h2>
     <p class="portSum" id="portSum"></p>
     <div class="chartBox" id="portBox"><p class="fine">Add a buy to see your profit and loss.</p></div>
   </section>
@@ -345,7 +345,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.10</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.11</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -371,6 +371,7 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 const usdPrecise = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 // Average price per coin shows up to six decimals, like an exchange does.
 const usdAvg = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const usdSix = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 6, maximumFractionDigits: 6 });
 // The price you paid per coin, with every digit you entered.
 const usdPaid = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 10 });
 const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
@@ -1192,9 +1193,9 @@ async function loadPortfolio(force) {
 function drawPortfolio(bars) {
   const { W, H } = chartSize(el.portBox, 260), L = 62, R = 8, T = 10, B = 40;
   const pw = W - L - R, ph = H - T - B;
-  const all = bars.flatMap((b) => [b.value, b.cost]);
-  // Fit the scale to the values themselves, not to zero, so changes in value stay visible.
-  const hi0 = Math.max(...all), lo0 = Math.min(...all);
+  // One line: profit or loss at each moment, value minus what was paid. Zero means even.
+  const pls = bars.map((b) => b.value - b.cost);
+  const hi0 = Math.max(0, ...pls), lo0 = Math.min(0, ...pls);
   const pad = (hi0 - lo0 || 1) * 0.08;
   const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
   const y = (v) => T + (hi - v) / span * ph;
@@ -1204,24 +1205,18 @@ function drawPortfolio(bars) {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Portfolio value compared with total invested");
+  svg.setAttribute("aria-label", "Profit and loss over time, zero means even");
   const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
   for (const v of niceTicks(lo, hi, 6)) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
     const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
     t.textContent = usd.format(v);
   }
-  // Total invested: a stepped dashed line that moves up on each buy day.
-  let inv = "";
-  bars.forEach((b, i) => {
-    const x = xAt(i);
-    inv += i === 0 ? `M${x},${y(b.cost)}` : ` L${x},${y(bars[i - 1].cost)} L${x},${y(b.cost)}`;
-  });
-  add("path", { d: inv, fill: "none", stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "5 4" });
-  // Market value: a light fill under the line, then a solid line through each day's value.
-  const valuePts = bars.map((b, i) => `${xAt(i)},${y(b.value)}`);
-  add("path", { d: `M${valuePts.join(" L")} L${xAt(bars.length - 1)},${y(lo)} L${xAt(0)},${y(lo)} Z`, fill: "var(--accent)", opacity: 0.15, stroke: "none" });
-  add("path", { d: bars.map((b, i) => `${i ? "L" : "M"}${xAt(i)},${y(b.value)}`).join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round" });
+  // Fill between the line and zero, then the line itself.
+  const pts = pls.map((v, i) => `${xAt(i)},${y(v)}`);
+  add("path", { d: `M${xAt(0)},${y(0)} L${pts.join(" L")} L${xAt(bars.length - 1)},${y(0)} Z`, fill: "var(--accent)", opacity: 0.15, stroke: "none" });
+  add("path", { d: `M${pts.join(" L")}`, fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round" });
+  add("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "var(--ink)", "stroke-width": 1.25, opacity: 0.7 });
   let lastX = -1e9;
   bars.forEach((b, i) => {
     const x = xAt(i);
@@ -1240,7 +1235,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.10";
+const APP_VERSION = "0.8.11";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1297,7 +1292,7 @@ function render() {
   el.targets.replaceChildren(...Object.keys(by).sort().map((c) => buyToLine(c, by[c])));
   const avgRow = sym && by[sym] ? by[sym] : null;
   el.avgLabel.textContent = sym ? `Average entry · ${sym}` : "Average entry";
-  el.avgPrice.textContent = avgRow ? usdAvg.format(avgRow.cost / avgRow.qty) : "—";
+  el.avgPrice.textContent = avgRow ? usdSix.format(avgRow.cost / avgRow.qty) : "—";
 
   el.trades.replaceChildren();
   el.tradesMore.replaceChildren();
