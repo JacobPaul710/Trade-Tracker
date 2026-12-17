@@ -145,6 +145,8 @@ textarea { resize: vertical; min-height: 68px; }
 .sideToggle { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 .sideToggle button { flex: 0 1 140px; font: inherit; font-size: 15px; font-weight: 600; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; }
 .sideToggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+/* After Tap to talk or Upload fills the form, only Save buy stays green until the buy is saved or cleared. */
+#entry.fromTool #mic, #entry.fromTool #shotBtn, #entry.fromTool .sideToggle button { filter: grayscale(1); opacity: 0.45; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .btn.ghost { background: transparent; }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
@@ -388,7 +390,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.31</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.32</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -658,6 +660,7 @@ function setupScreenshot() {
     el.when.value = r.date;
     setSide(r.side);
     setStatus("");
+    el.entry.classList.add("fromTool");
     updatePreview();
   });
 }
@@ -722,6 +725,7 @@ function readUtter() {
   if (p.fee) el.fee.value = String(p.fee);
   if (p.date) el.when.value = p.date;
   setSide(p.side || "buy");
+  el.entry.classList.add("fromTool");
   setStatus(p.coin && p.qty != null && p.price != null
     ? ""
     : "Couldn't find all three. Fill in what's missing.");
@@ -825,6 +829,7 @@ function save(e) {
   const before = averages();
   trades.push({ id: newId(), coin, qty, price, fee, side, ...whenFields(dateStr) });
   el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
+  el.entry.classList.remove("fromTool");
   syncHeard();
   updatePreview();
   setStatus(`Saved ${side === "sell" ? "sale of " : ""}${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
@@ -1442,7 +1447,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.31";
+const APP_VERSION = "0.8.32";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1753,7 +1758,7 @@ function loadBackupSettings() {
 
 // ---- Wiring -----------------------------------------------------------------
 el.entry.addEventListener("submit", save);
-el.clear.addEventListener("click", () => { el.utter.value = ""; syncHeard(); el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; setStatus(""); updatePreview(); });
+el.clear.addEventListener("click", () => { el.utter.value = ""; syncHeard(); el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.entry.classList.remove("fromTool"); setStatus(""); updatePreview(); });
 [el.coin, el.qty, el.price, el.fee].forEach((i) => i.addEventListener("input", updatePreview));
 el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
 el.saveAll.addEventListener("click", saveStaged);
