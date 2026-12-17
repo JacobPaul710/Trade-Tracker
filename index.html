@@ -388,7 +388,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.28</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.29</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -849,6 +849,10 @@ el.sideSell.addEventListener("click", () => setSide("sell"));
 function removeTrade(id, btn) {
   if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "Tap again to delete"; return; }
   trades = trades.filter((t) => t.id !== id);
+  // Remember the delete, so a copy of this buy on GitHub from another device doesn't bring it back.
+  const dead = readDeleted();
+  dead.add(id);
+  saveDeleted(dead);
   changed();
 }
 
@@ -1438,7 +1442,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.28";
+const APP_VERSION = "0.8.29";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1641,25 +1645,78 @@ async function ghGetFile(repo, token) {
   return r.json();
 }
 
+// Buys deleted on any device. Kept so a delete sticks when another device's copy comes in.
+const DELETED_KEY = "costbasis.deleted.v1";
+function readDeleted() {
+  try { return new Set(JSON.parse(localStorage.getItem(DELETED_KEY) || "[]")); } catch (e) { return new Set(); }
+}
+function saveDeleted(set) {
+  try { localStorage.setItem(DELETED_KEY, JSON.stringify([...set])); } catch (e) { /* storage full or blocked */ }
+}
+
+// Combines this device's buys with the copy on GitHub. Buys are kept by id, and a delete on any device wins.
+function mergeWith(remote) {
+  const dead = readDeleted();
+  for (const id of remote.deleted || []) dead.add(id);
+  saveDeleted(dead);
+  const byId = new Map();
+  for (const t of [...trades, ...(remote.trades || [])]) if (t?.id && !dead.has(t.id) && !byId.has(t.id)) byId.set(t.id, t);
+  return { merged: [...byId.values()], dead: [...dead] };
+}
+
+async function readRemote(s) {
+  const f = await ghGetFile(s.repo, s.token);
+  return { sha: f?.sha, remote: f ? JSON.parse(base64ToUtf8(f.content)) : {} };
+}
+
+function applyMerged(merged) {
+  trades = merged;
+  saveLocal();
+  render();
+}
+
+// Pulls the GitHub copy, merges it with this device, then writes the merged list back.
 async function backupNow() {
   const s = readSettings();
   if (!s?.repo || !s?.token) return;
   setBkState("Backing up…");
   try {
-    const existing = await ghGetFile(s.repo, s.token);
-    const body = {
-      message: `Backup ${new Date().toISOString()}`,
-      content: utf8ToBase64(JSON.stringify({ savedAt: new Date().toISOString(), trades }, null, 2)),
-    };
-    if (existing?.sha) body.sha = existing.sha;
-    const r = await fetch(`https://api.github.com/repos/${s.repo}/contents/${BACKUP_PATH}`, {
-      method: "PUT", headers: { ...ghHeaders(s.token), "Content-Type": "application/json" }, body: JSON.stringify(body)
-    });
-    if (!r.ok) throw new Error("GitHub " + r.status);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { sha, remote } = await readRemote(s);
+      const { merged, dead } = mergeWith(remote);
+      applyMerged(merged);
+      const body = {
+        message: `Backup ${new Date().toISOString()}`,
+        content: utf8ToBase64(JSON.stringify({ savedAt: new Date().toISOString(), trades: merged, deleted: dead }, null, 2)),
+      };
+      if (sha) body.sha = sha;
+      const r = await fetch(`https://api.github.com/repos/${s.repo}/contents/${BACKUP_PATH}`, {
+        method: "PUT", headers: { ...ghHeaders(s.token), "Content-Type": "application/json" }, body: JSON.stringify(body)
+      });
+      // 409 means the copy changed on GitHub while we worked. Merge again once.
+      if (r.status === 409 && attempt === 0) continue;
+      if (!r.ok) throw new Error("GitHub " + r.status);
+      break;
+    }
     setBkState("Backed up to GitHub at " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".");
   } catch (e) {
     setBkState("Backup failed (" + e.message + "). Your buys are still saved on this phone.");
   }
+}
+
+// Brings in buys added on another device, without writing anything to GitHub.
+async function pullNow() {
+  const s = readSettings();
+  if (!s?.repo || !s?.token) return;
+  try {
+    const { remote } = await readRemote(s);
+    const before = trades.map((t) => t.id).sort().join("|");
+    const { merged } = mergeWith(remote);
+    const onGitHub = new Set((remote.trades || []).map((t) => t.id));
+    if (merged.map((t) => t.id).sort().join("|") !== before) applyMerged(merged);
+    // A buy made here that GitHub doesn't have yet gets sent up.
+    if (merged.some((t) => !onGitHub.has(t.id))) scheduleBackup();
+  } catch (e) { /* offline or GitHub busy: try again next minute */ }
 }
 
 function scheduleBackup() {
@@ -1717,7 +1774,12 @@ el.bkForget.addEventListener("click", () => {
 });
 
 // Keep prices fresh while the page is open, and back up when the phone goes to the background.
-document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(backupTimer); if (readSettings()?.token) backupNow(); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { clearTimeout(backupTimer); if (readSettings()?.token) backupNow(); }
+  else pullNow();
+});
+// Buys added on another device show up here within a minute, without tapping anything.
+setInterval(() => { if (!document.hidden) pullNow(); }, 60 * 1000);
 setInterval(() => { if (!document.hidden && trades.length) loadPrices(); }, 5000);
 
 el.when.value = ymd(new Date());
