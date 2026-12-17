@@ -118,7 +118,7 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .portSum.danger { color: var(--danger); }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
 .priceNote { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.cbLogo { width: 14px; height: 14px; flex: 0 0 auto; }
+.cbLogo { color: var(--coinbase); font-weight: 700; font-size: 15px; line-height: 1; flex: 0 0 auto; }
 #mktPrice { color: var(--coinbase); }
 .chartTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chartTools .sizes, .chartTools .indicators, .chartTools .zoom { margin-top: 0; }
@@ -266,7 +266,7 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label" id="beLabel">Break-even price</span><strong id="breakEven">Waiting…</strong></div>
       <div class="metric"><span class="label">Buy to match</span><strong id="neededAmt">Waiting…</strong></div>
     </div>
-    <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><svg class="cbLogo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0052FF"/></svg><span id="priceNoteText"></span></p>
+    <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><span class="cbLogo" aria-hidden="true">C</span><span id="priceNoteText"></span></p>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -311,13 +311,15 @@ details[open] summary { margin-bottom: 12px; }
       <div class="actions">
         <button class="btn primary" id="save" type="submit" disabled>Save buy</button>
         <button class="btn ghost" id="clear" type="button">Clear</button>
+        <button class="btn ghost" id="shotBtn" type="button">From a screenshot</button>
+        <input type="file" id="shotFile" accept="image/*" hidden>
       </div>
       <p class="status" id="status" role="status" aria-live="polite"></p>
     </form>
 
     <div id="stageBox" hidden>
       <div class="divider"></div>
-      <h2>Found in your voice note</h2>
+      <h2>Found to check</h2>
       <ul class="trades" id="staging"></ul>
       <div class="actions">
         <button class="btn primary" id="saveAll" type="button">Save all</button>
@@ -385,7 +387,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.21</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.22</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -562,6 +564,94 @@ function stageAll(result) {
   renderStaged();
   const note = result.failed.length ? ` Couldn't read: ${result.failed.join("; ")}.` : "";
   setStatus(`Found ${staged.length} buys. Check them, then tap Save all.${note}`);
+}
+
+// ---- Coinbase order screenshot ------------------------------------------------
+// The text is read in the browser (Tesseract.js). Each value is found by its label, in the same spots on every screenshot.
+const MONTH_NUM = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+// Reads one Coinbase "Order details" screenshot. Returns { ok, missing, coin, side, date, price, qty, fee }.
+function parseScreenshot(raw) {
+  const lines = raw.split(/\n+/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const firstMatch = (re, from = 0) => { for (let i = from; i < lines.length; i++) { const m = lines[i].match(re); if (m) return m; } return null; };
+  const missing = [];
+  const coinM = firstMatch(/\b([A-Z]{2,6})-USD\b/);
+  const sideM = firstMatch(/\bSide\s+(Buy|Sell)\b/i);
+  const filledIdx = lines.findIndex((l) => /last\s*filled/i.test(l));
+  const filledLine = filledIdx >= 0 ? lines[filledIdx] : "";
+  // Day and year come from the "Last filled" line. The month name can be lost in the reading, so it falls back to any line that has one.
+  const dayM = filledLine.match(/(\d{1,2}),\s*(\d{4})/) || firstMatch(/\b\d{1,2},\s*\d{4}\b/);
+  const monthRe = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b/i;
+  const monthM = filledLine.match(monthRe) || firstMatch(monthRe);
+  const month = monthM ? MONTH_NUM[monthM[1].slice(0, 3).toLowerCase()] : null;
+  let date = null;
+  if (dayM && month) {
+    const day = Number(dayM[1]), year = Number(dayM[2]);
+    date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  // Price: the first dollar amount between "Last filled" and "Executed".
+  const execIdx = lines.findIndex((l) => /executed/i.test(l));
+  const priceLine = lines.slice(filledIdx >= 0 ? filledIdx + 1 : 0, execIdx >= 0 ? execIdx : lines.length).find((l) => /\$\s*\d+\.\d+/.test(l));
+  const price = priceLine ? Number(priceLine.match(/\$\s*(\d+\.\d+)/)[1]) : NaN;
+  const subM = firstMatch(/subtotal\s*\$?\s*([\d.,]+)/i);
+  const feeM = firstMatch(/\bfee\s*\$?\s*([\d.]+)/i);
+  const execM = firstMatch(/executed\s+([\d.,]+)/i);
+  // Amount: the Executed line. If the reading dropped the decimal point, place it so the amount matches Subtotal divided by Price.
+  let qty = NaN;
+  if (execM) {
+    const digits = execM[1].replace(/,/g, "");
+    if (digits.includes(".")) qty = Number(digits);
+    else if (subM && price > 0) {
+      const estimate = Number(subM[1].replace(/,/g, "")) / price;
+      let best = null;
+      for (let k = 0; k < digits.length; k++) {
+        const v = k === 0 ? Number(digits) : Number(digits.slice(0, digits.length - k) + "." + digits.slice(digits.length - k));
+        if (!best || Math.abs(v - estimate) < Math.abs(best - estimate)) best = v;
+      }
+      if (best && Math.abs(best - estimate) / estimate < 0.005) qty = best;
+    }
+  }
+  const coin = coinM ? coinM[1].toUpperCase() : null;
+  const side = sideM ? sideM[1].toLowerCase() : "buy";
+  const fee = feeM ? Number(feeM[1]) : 0;
+  if (!coin) missing.push("coin");
+  if (!date) missing.push("date");
+  if (!(price > 0)) missing.push("price");
+  if (!(qty > 0)) missing.push("amount");
+  return { ok: missing.length === 0, missing, coin, side, date, price, qty, fee };
+}
+
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("couldn't load the reader"));
+    document.head.append(s);
+  });
+}
+
+function setupScreenshot() {
+  const btn = document.getElementById("shotBtn"), input = document.getElementById("shotFile");
+  btn.addEventListener("click", () => input.click());
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    setStatus("Reading the screenshot…");
+    let r;
+    try {
+      await loadTesseract();
+      const { data } = await window.Tesseract.recognize(file, "eng");
+      r = parseScreenshot(data.text);
+    } catch (e) {
+      setStatus("Couldn't read the screenshot. Type the buy instead.");
+      return;
+    }
+    if (!r.ok) { setStatus(`Couldn't read the ${r.missing.join(", ")} from the screenshot. Type the buy instead.`); return; }
+    stageAll({ complete: [{ coin: r.coin, qty: r.qty, price: r.price, fee: r.fee, side: r.side, date: r.date }], failed: [] });
+    setStatus(`Read ${r.coin} from the screenshot. Check it, then tap Save all.`);
+  });
 }
 
 function renderStaged() {
@@ -1340,7 +1430,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.21";
+const APP_VERSION = "0.8.22";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1603,6 +1693,7 @@ loadLocal();
 render();
 loadBackupSettings();
 setupVoice();
+setupScreenshot();
 renderSizes();
 el.indMenu = $("indMenu");
 buildIndicatorMenu();
