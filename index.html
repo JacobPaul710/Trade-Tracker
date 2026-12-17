@@ -214,8 +214,39 @@ details.backup > summary { text-align: center; }
   section[aria-labelledby="totalsHead"], section[aria-labelledby="addHead"], section[aria-labelledby="histHead"] { grid-column: span 2; }
   section[aria-labelledby="portHead"], section[aria-labelledby="chartHead"] { grid-column: span 3; }
   .wrap > .pageFooter { grid-column: 1 / -1; }
+  /* The buys card matches the height of the cards beside it. The signal sits on top; the buys fill the rest. */
+  section[aria-labelledby="histHead"] { contain: size; display: flex; flex-direction: column; overflow: hidden; }
+  section[aria-labelledby="histHead"] .sig { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .buysBox { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  .sigCall { font-size: 18px; }
 }
 
+/* Signal: the read of the chart, market and news, at the top of the buys card. */
+.sig { display: grid; gap: 6px; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.sigTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#sigCoin { margin-left: 6px; }
+.sigMood { font-size: 12px; color: var(--muted); text-align: right; }
+.sigCall { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; text-align: center; }
+.sigCall.buy { color: var(--gain); }
+.sigCall.sell { color: var(--danger); }
+.sigSub { margin: 0; font-size: 13px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.sigSub b { color: var(--ink); font-weight: 600; }
+.sigConf { display: block; margin-top: 2px; font-size: 12px; }
+.sigWatch { margin: 0; font-size: 13px; text-align: center; color: var(--ink); background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
+.cashRow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.cashRow input { width: 130px; font: inherit; font-family: "IBM Plex Mono", monospace; font-size: 14px; color: var(--ink); text-align: right; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+.sigWhy > summary { text-align: center; color: var(--accent); font-size: 14px; }
+.sigWhy[open] > summary { margin-bottom: 6px; }
+.sigList { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sigList li { font-size: 13px; line-height: 1.4; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; }
+.sigList .arr { font-weight: 700; text-align: center; }
+.sigList .arr.up { color: var(--gain); }
+.sigList .arr.down { color: var(--danger); }
+.sigList .arr.flat { color: var(--muted); }
+.sigList .stat { display: block; color: var(--muted); font-size: 12px; }
+.sigList a { color: var(--ink); }
+.sigH3 { margin: 10px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.sig .fine { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
 details summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
@@ -250,6 +281,11 @@ details[open] summary { margin-bottom: 12px; }
   section[aria-labelledby="portHead"], section[aria-labelledby="chartHead"] { display: flex; flex-direction: column; min-height: 0; }
   .chartTools { margin-top: 6px; }
   .chartBox { flex: 1 1 0; min-height: 0; margin-top: 6px; overflow: hidden; }
+  .sig { gap: 4px; padding-bottom: 8px; margin-bottom: 6px; }
+  .sigCall { font-size: 17px; }
+  .sigSub, .sigWatch { font-size: 12px; }
+  .sigWatch { padding: 4px 8px; }
+  .cashRow input { padding: 4px 8px; }
 }
 </style>
 </head>
@@ -342,12 +378,33 @@ details[open] summary { margin-bottom: 12px; }
   </section>
 
   <section class="card" aria-labelledby="histHead">
-    <h2 id="histHead"><span id="buysSum">Buys</span></h2>
-    <ul class="trades" id="trades"></ul>
-    <details class="moreBuys" id="moreBuys" hidden>
-      <summary id="moreSum">Show more</summary>
-      <ul class="trades" id="tradesMore"></ul>
-    </details>
+    <div class="sig" id="sig">
+      <div class="sigTop">
+        <h2 id="sigHead">Signal<span id="sigCoin"></span></h2>
+        <span class="sigMood" id="sigMood"></span>
+      </div>
+      <p class="sigCall" id="sigCall">Reading the chart…</p>
+      <p class="sigSub" id="sigSub"></p>
+      <p class="sigWatch" id="sigWatch" hidden></p>
+      <label class="cashRow" for="cash"><span>Cash to spend</span>
+        <input id="cash" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="$0.00">
+      </label>
+      <details class="sigWhy" id="sigWhyBox">
+        <summary>Why</summary>
+        <ul class="sigList" id="sigList"></ul>
+        <h3 class="sigH3" id="sigNewsHead" hidden>Headlines behind the news read</h3>
+        <ul class="sigList" id="sigNews"></ul>
+        <p class="fine" id="sigNote"></p>
+      </details>
+    </div>
+    <div class="buysBox" id="buysBox">
+      <h2 id="histHead"><span id="buysSum">Buys</span></h2>
+      <ul class="trades" id="trades"></ul>
+      <details class="moreBuys" id="moreBuys" hidden>
+        <summary id="moreSum">Show more</summary>
+        <ul class="trades" id="tradesMore"></ul>
+      </details>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="portHead">
@@ -399,7 +456,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.45</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.46</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -441,7 +498,9 @@ const el = {
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
-  bkForget: $("bkForget"), bkState: $("bkState")
+  bkForget: $("bkForget"), bkState: $("bkState"),
+  sigCoin: $("sigCoin"), sigMood: $("sigMood"), sigCall: $("sigCall"), sigSub: $("sigSub"), sigWatch: $("sigWatch"), cash: $("cash"),
+  sigList: $("sigList"), sigNews: $("sigNews"), sigNewsHead: $("sigNewsHead"), sigNote: $("sigNote"), sigWhyBox: $("sigWhyBox"), buysBox: $("buysBox")
 };
 
 let trades = [];   // { id, coin, qty, price, at, side: "sell" for sales, otherwise a buy }
@@ -1494,7 +1553,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.45";
+const APP_VERSION = "0.8.46";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1548,6 +1607,787 @@ el.verBtn.addEventListener("click", async () => {
   }
 });
 
+// ---- Cash to spend ------------------------------------------------------------
+// The amount last typed in, less every buy saved since, plus every sale saved since (after its fee).
+// Synced through the GitHub backup: the most recently typed amount wins on every device.
+const CASH_KEY = "costbasis.cash.v1";
+function readCash() {
+  try { const c = JSON.parse(localStorage.getItem(CASH_KEY) || "null"); return c && Number.isFinite(c.usd) && c.at ? c : null; } catch (e) { return null; }
+}
+function writeCash(c) { try { localStorage.setItem(CASH_KEY, JSON.stringify(c)); } catch (e) { /* storage blocked */ } }
+function cashNow() {
+  const c = readCash();
+  if (!c) return null;
+  let v = c.usd;
+  for (const t of trades) {
+    if (!t.made || t.made <= c.at) continue;
+    v += t.side === "sell" ? t.qty * t.price - (t.fee || 0) : -buyCost(t);
+  }
+  return v;
+}
+// Takes the GitHub copy's cash amount if it was typed more recently than this device's. True if it changed.
+function adoptCash(remote) {
+  const mine = readCash();
+  if (remote && Number.isFinite(remote.usd) && remote.at && (!mine || remote.at > mine.at)) { writeCash(remote); return true; }
+  return false;
+}
+function showCash() {
+  if (document.activeElement === el.cash) return;
+  const v = cashNow();
+  el.cash.value = v === null ? "" : usd.format(v);
+}
+function commitCash() {
+  const txt = el.cash.value.replace(/[$,\s]/g, "");
+  if (txt === "") { showCash(); return; }
+  const v = parseFloat(txt);
+  if (!Number.isFinite(v) || v < 0) { showCash(); return; }
+  const cur = cashNow();
+  if (cur === null || Math.abs(cur - v) >= 0.005) {
+    writeCash({ usd: v, at: new Date().toISOString() });
+    scheduleBackup();
+  }
+  showCash();
+  renderSignals();
+}
+
+// ---- Signal: a rules-based read of the chart, the market and the news --------------
+// Prices in signals: four significant digits under a dollar ($0.4063), cents above.
+const fmtSmall = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 4 });
+const fmtP = (x) => (Math.abs(x) < 1 ? fmtSmall.format(x) : usd.format(x));
+// ---- Signals engine: pure functions over daily candles, no page access ----------------------
+// Candles are ascending: {t, o, h, l, c, v}.
+function smaA(v, n) {
+  const out = new Array(v.length).fill(NaN);
+  let s = 0;
+  for (let i = 0; i < v.length; i++) { s += v[i]; if (i >= n) s -= v[i - n]; if (i >= n - 1) out[i] = s / n; }
+  return out;
+}
+function emaA(v, n) {
+  const k = 2 / (n + 1), out = new Array(v.length).fill(NaN);
+  let e = NaN, cnt = 0, sum = 0;
+  for (let i = 0; i < v.length; i++) {
+    const x = v[i];
+    if (!Number.isFinite(x)) continue;
+    if (cnt < n) { sum += x; cnt++; if (cnt === n) { e = sum / n; out[i] = e; } }
+    else { e = x * k + e * (1 - k); out[i] = e; }
+  }
+  return out;
+}
+function stdA(v, n, m) {
+  const out = new Array(v.length).fill(NaN);
+  for (let i = n - 1; i < v.length; i++) { let q = 0; for (let j = i - n + 1; j <= i; j++) q += (v[j] - m[i]) ** 2; out[i] = Math.sqrt(q / n); }
+  return out;
+}
+function rsiA(c, n = 14) {
+  const out = new Array(c.length).fill(NaN);
+  let g = 0, lo = 0;
+  const of = () => (lo === 0 ? 100 : 100 - 100 / (1 + g / lo));
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i] - c[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+    if (i <= n) { g += up; lo += dn; if (i === n) { g /= n; lo /= n; out[i] = of(); } }
+    else { g = (g * (n - 1) + up) / n; lo = (lo * (n - 1) + dn) / n; out[i] = of(); }
+  }
+  return out;
+}
+function wilder(v, n) {
+  const out = new Array(v.length).fill(NaN);
+  let s = 0, cnt = 0, e = NaN;
+  for (let i = 0; i < v.length; i++) {
+    if (!Number.isFinite(v[i])) continue;
+    if (cnt < n) { s += v[i]; cnt++; if (cnt === n) { e = s / n; out[i] = e; } }
+    else { e = (e * (n - 1) + v[i]) / n; out[i] = e; }
+  }
+  return out;
+}
+function atrA(h, l, c, n = 14) {
+  const tr = h.map((x, i) => (i ? Math.max(x - l[i], Math.abs(x - c[i - 1]), Math.abs(l[i] - c[i - 1])) : x - l[i]));
+  return wilder(tr, n);
+}
+function adxA(h, l, c, n = 14) {
+  const len = c.length, pdm = [NaN], mdm = [NaN], tr = [NaN];
+  for (let i = 1; i < len; i++) {
+    const up = h[i] - h[i - 1], dn = l[i - 1] - l[i];
+    pdm.push(up > dn && up > 0 ? up : 0); mdm.push(dn > up && dn > 0 ? dn : 0);
+    tr.push(Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1])));
+  }
+  const sp = wilder(pdm, n), sm = wilder(mdm, n), st = wilder(tr, n);
+  const dx = c.map((_, i) => { const p = 100 * sp[i] / st[i], m = 100 * sm[i] / st[i]; return p + m ? 100 * Math.abs(p - m) / (p + m) : NaN; });
+  return { adx: wilder(dx, n), pdi: sp.map((x, i) => 100 * x / st[i]), mdi: sm.map((x, i) => 100 * x / st[i]) };
+}
+
+function sigSeries(rows) {
+  const c = rows.map((r) => r.c), h = rows.map((r) => r.h), l = rows.map((r) => r.l), v = rows.map((r) => r.v || 0);
+  const sma20 = smaA(c, 20), sma50 = smaA(c, 50), sma200 = smaA(c, 200);
+  const e12 = emaA(c, 12), e26 = emaA(c, 26);
+  const macd = c.map((_, i) => e12[i] - e26[i]);
+  const macdSig = emaA(macd, 9);
+  const sd = stdA(c, 20, sma20);
+  const bbU = sma20.map((m, i) => m + 2 * sd[i]), bbL = sma20.map((m, i) => m - 2 * sd[i]);
+  const bw = sma20.map((m, i) => (bbU[i] - bbL[i]) / m);
+  const { adx } = adxA(h, l, c, 14);
+  return { rows, c, h, l, v, sma20, sma50, sma200, macd, macdSig, rsi: rsiA(c, 14), atr: atrA(h, l, c, 14), bbU, bbL, bw, adx, vAvg: smaA(v, 30) };
+}
+
+// How often a signal was followed by the right move ten days later, over the whole history.
+function backtest(fire, c, H = 10) {
+  let n = 0, hit = 0, sum = 0;
+  for (let i = 1; i < c.length - H; i++) {
+    const f = fire(i);
+    if (!f) continue;
+    const r = c[i + H] / c[i] - 1;
+    n++; if (f > 0 ? r > 0 : r < 0) hit++; sum += f > 0 ? r : -r;
+  }
+  return { n, hit, rate: n ? hit / n : NaN, avg: n ? sum / n : 0 };
+}
+// The most recent time a signal fired within the last few days, with how fresh it is.
+function recentFire(fire, last, look) {
+  for (let i = last; i >= Math.max(1, last - look); i--) {
+    const f = fire(i);
+    if (f) { const age = last - i; return { dir: f, age, fresh: age <= 2 ? 1 : age <= 5 ? 0.7 : 0.4 }; }
+  }
+  return null;
+}
+function quantile(arr, q) {
+  const a = arr.filter(Number.isFinite).sort((x, y) => x - y);
+  return a.length ? a[Math.min(a.length - 1, Math.floor(q * a.length))] : NaN;
+}
+
+// Turning points: a high (or low) higher (or lower) than the k days on each side.
+function pivots(s, k = 4) {
+  const H = [], L = [];
+  for (let i = k; i < s.c.length - k; i++) {
+    let hi = true, lo = true;
+    for (let j = i - k; j <= i + k; j++) {
+      if (j === i) continue;
+      if (s.h[j] >= s.h[i]) hi = false;
+      if (s.l[j] <= s.l[i]) lo = false;
+    }
+    if (hi) H.push({ i, p: s.h[i] });
+    if (lo) L.push({ i, p: s.l[i] });
+  }
+  return { H, L };
+}
+
+// Support and resistance: prices where the chart turned more than once, grouped together.
+function levels(s, piv, price, atr) {
+  const tol = Math.max(price * 0.015, atr * 0.5);
+  const pts = [...piv.H, ...piv.L].sort((a, b) => a.p - b.p);
+  const groups = [];
+  for (const p of pts) {
+    const g = groups[groups.length - 1];
+    if (g && p.p - g.lo <= tol * 2) { g.pts.push(p); g.lo = Math.min(g.lo, p.p); }
+    else groups.push({ lo: p.p, pts: [p] });
+  }
+  const last = s.c.length - 1;
+  const out = groups.map((g) => {
+    const p = g.pts.reduce((x, y) => x + y.p, 0) / g.pts.length;
+    const lastI = Math.max(...g.pts.map((x) => x.i));
+    return { p, touches: g.pts.length, lastI, score: g.pts.length + (last - lastI < 120 ? 1 : 0) };
+  }).filter((x) => x.touches >= 2);
+  const below = out.filter((x) => x.p < price * 0.995 && x.p > price * 0.7).sort((a, b) => b.p - a.p);
+  const above = out.filter((x) => x.p > price * 1.005 && x.p < price * 1.5).sort((a, b) => a.p - b.p);
+  // The nearest level, unless a much stronger one sits just beyond it.
+  const pick = (list) => list.length ? list.slice(0, 3).reduce((best, x) => (x.score > best.score + 1 ? x : best), list[0]) : null;
+  return { support: pick(below), resistance: pick(above), all: out };
+}
+
+function lineAt(a, b, i) { return a.p + (b.p - a.p) * (i - a.i) / (b.i - a.i); }
+function fitLine(pts) {
+  const n = pts.length, mx = pts.reduce((s, p) => s + p.i, 0) / n, my = pts.reduce((s, p) => s + p.p, 0) / n;
+  let num = 0, den = 0;
+  for (const p of pts) { num += (p.i - mx) * (p.p - my); den += (p.i - mx) ** 2; }
+  const slope = den ? num / den : 0;
+  return { slope, at: (i) => my + slope * (i - mx) };
+}
+
+// Chart shapes over the last few months. Each comes with a score, a status and the price that decides it.
+function patterns(s, piv, volRatio) {
+  const last = s.c.length - 1, price = s.c[last], out = [];
+  const recentH = piv.H.filter((p) => p.i >= last - 150), recentL = piv.L.filter((p) => p.i >= last - 150);
+  const minBetween = (a, b, arr, fn) => { let m = null; for (let i = a + 1; i < b; i++) if (m === null || fn(arr[i], arr[m])) m = i; return m; };
+  const volNote = volRatio >= 1.3 ? 1.2 : volRatio < 0.8 ? 0.75 : 1;
+
+  // Head and shoulders, and the upside-down version.
+  const hs = (P, inverse) => {
+    for (let k = P.length - 3; k >= Math.max(0, P.length - 5); k--) {
+      const [L, Hd, R] = [P[k], P[k + 1], P[k + 2]];
+      if (!R || last - R.i > 45) continue;
+      const taller = inverse ? Hd.p < L.p * 0.97 && Hd.p < R.p * 0.97 : Hd.p > L.p * 1.03 && Hd.p > R.p * 1.03;
+      const even = Math.abs(L.p - R.p) / Hd.p <= 0.06;
+      if (!taller || !even) continue;
+      const arr = inverse ? s.h : s.l, better = inverse ? (x, y) => x > y : (x, y) => x < y;
+      const t1 = minBetween(L.i, Hd.i, arr, better), t2 = minBetween(Hd.i, R.i, arr, better);
+      if (t1 === null || t2 === null) continue;
+      const A = { i: t1, p: arr[t1] }, B = { i: t2, p: arr[t2] };
+      const neck = lineAt(A, B, last), neckAtHead = lineAt(A, B, Hd.i), height = Math.abs(Hd.p - neckAtHead);
+      const broke = inverse ? price > neck : price < neck;
+      const failed = inverse ? price < Hd.p : price > Hd.p;
+      if (failed) continue;
+      const quality = Math.max(0.5, 1 - Math.abs(L.p - R.p) / Hd.p / 0.06 * 0.5);
+      const dir = inverse ? 1 : -1;
+      out.push({
+        key: inverse ? "ihs" : "hs", name: inverse ? "Inverse head and shoulders" : "Head and shoulders",
+        dir, score: dir * (broke ? 0.8 * volNote : 0.35) * quality, confirmed: broke, level: neck,
+        target: inverse ? neck + height : neck - height,
+        text: broke
+          ? `${inverse ? "Inverse head and shoulders" : "Head and shoulders"} confirmed: price ${inverse ? "broke above" : "fell below"} the neckline at ${fmtP(neck)}. The pattern points to about ${fmtP(inverse ? neck + height : neck - height)}.`
+          : `${inverse ? "Inverse head and shoulders" : "Head and shoulders"} forming. A daily close ${inverse ? "above" : "below"} ${fmtP(neck)} (the neckline) would confirm it.`,
+        watch: broke ? null : `${inverse ? "Close above" : "Close below"} ${fmtP(neck)} confirms ${inverse ? "inverse " : ""}head and shoulders`
+      });
+      return;
+    }
+  };
+  hs(recentH, false); hs(recentL, true);
+  const hasHS = out.some((p) => p.key === "hs"), hasIHS = out.some((p) => p.key === "ihs");
+
+  // Double top and double bottom.
+  const dbl = (P, bottom) => {
+    if (P.length < 2) return;
+    for (let k = P.length - 1; k >= Math.max(1, P.length - 3); k--) {
+      const b = P[k];
+      if (last - b.i > 40) break;
+      for (let j = k - 1; j >= 0 && b.i - P[j].i <= 80; j--) {
+        const a = P[j];
+        if (b.i - a.i < 8) continue;
+        const peak = bottom ? Math.min(a.p, b.p) : Math.max(a.p, b.p);
+        if (Math.abs(a.p - b.p) / peak > 0.03) continue;
+        const arr = bottom ? s.h : s.l, better = bottom ? (x, y) => x > y : (x, y) => x < y;
+        const m = minBetween(a.i, b.i, arr, better);
+        if (m === null) continue;
+        const neck = arr[m], depth = Math.abs(peak - neck) / peak;
+        if (depth < 0.05) continue;
+        const broke = bottom ? price > neck : price < neck;
+        const failed = bottom ? price < peak * 0.98 : price > peak * 1.02;
+        if (failed) return;
+        const dir = bottom ? 1 : -1, h = Math.abs(peak - neck);
+        out.push({
+          key: bottom ? "db" : "dt", name: bottom ? "Double bottom" : "Double top", dir,
+          score: dir * (broke ? 0.7 * volNote : 0.3), confirmed: broke, level: neck, target: bottom ? neck + h : neck - h,
+          text: broke
+            ? `Double ${bottom ? "bottom" : "top"} confirmed: price ${bottom ? "broke above" : "fell below"} ${fmtP(neck)}. It points to about ${fmtP(bottom ? neck + h : neck - h)}.`
+            : `Possible double ${bottom ? "bottom" : "top"} at ${fmtP(peak)}. A close ${bottom ? "above" : "below"} ${fmtP(neck)} would confirm it.`,
+          watch: broke ? null : `${bottom ? "Close above" : "Close below"} ${fmtP(neck)} confirms the double ${bottom ? "bottom" : "top"}`
+        });
+        return;
+      }
+    }
+  };
+  if (!hasIHS) dbl(recentH, false);
+  if (!hasHS) dbl(recentL, true);
+
+  // Triangles over the last two months.
+  const H2 = piv.H.filter((p) => p.i >= last - 60), L2 = piv.L.filter((p) => p.i >= last - 60);
+  if (H2.length >= 2 && L2.length >= 2 && H2.length + L2.length >= 5) {
+    const up = fitLine(H2), dn = fitLine(L2), mean = (up.at(last) + dn.at(last)) / 2;
+    const su = up.slope / mean, sl = dn.slope / mean, flat = 0.0015;
+    let kind = null, bias = 0;
+    if (Math.abs(su) < flat && sl > flat) { kind = "Ascending triangle"; bias = 1; }
+    else if (su < -flat && Math.abs(sl) < flat) { kind = "Descending triangle"; bias = -1; }
+    else if (su < -flat && sl > flat) { kind = "Symmetrical triangle"; bias = 0; }
+    const top = up.at(last), bot = dn.at(last);
+    const apex = up.slope - dn.slope < 0 ? last + (bot - top) / (up.slope - dn.slope) : Infinity;
+    const daysLeft = Math.round(apex - last);
+    if (kind && top > bot && daysLeft > 0 && daysLeft < 60) {
+      const brokeUp = price > top * 1.005, brokeDn = price < bot * 0.995;
+      const dir = brokeUp ? 1 : brokeDn ? -1 : bias;
+      const score = brokeUp ? 0.65 * volNote : brokeDn ? -0.65 * volNote : 0.25 * bias;
+      out.push({
+        key: "tri", name: kind, dir, score, confirmed: brokeUp || brokeDn, level: brokeDn ? bot : top,
+        text: brokeUp ? `${kind}: price broke out above ${fmtP(top)}${volRatio < 0.8 ? " on light volume, which is weaker" : ""}.`
+          : brokeDn ? `${kind}: price broke down below ${fmtP(bot)}${volRatio < 0.8 ? " on light volume, which is weaker" : ""}.`
+          : `${kind} between ${fmtP(bot)} and ${fmtP(top)}. The lines meet in about ${daysLeft} day${daysLeft === 1 ? "" : "s"}, and price usually breaks out before then.`,
+        watch: brokeUp || brokeDn ? null : `Above ${fmtP(top)} or below ${fmtP(bot)} in the next ${daysLeft} day${daysLeft === 1 ? "" : "s"} decides the triangle`
+      });
+    }
+  }
+  return out;
+}
+
+// Reads every method on the latest candle and scores it. Positive means buy, negative means sell.
+function readChart(s, coin) {
+  const last = s.c.length - 1, c = s.c, price = c[last], atr = s.atr[last];
+  const has200 = Number.isFinite(s.sma200[last]);
+  const reads = [];
+  const stat = (fire) => backtest(fire, c);
+  const reliab = (b) => (b.n >= 4 ? Math.max(0.3, Math.min(1.6, 0.5 + (b.rate - 0.5) * 3)) : 1);
+  const statText = (b) => (b.n >= 4 ? `On ${coin} over the last 2 years this worked ${b.hit} of ${b.n} times (price moved the right way within 10 days).` : "");
+
+  // Trend from the 50-day and 200-day averages.
+  const trendState = (i) => {
+    if (!Number.isFinite(s.sma200[i])) return 0;
+    if (c[i] > s.sma200[i] && s.sma50[i] > s.sma200[i]) return 1;
+    if (c[i] < s.sma200[i] && s.sma50[i] < s.sma200[i]) return -1;
+    return 0;
+  };
+  const regime = trendState(last);
+  const adx = s.adx[last];
+  {
+    const b = stat((i) => (trendState(i) !== trendState(i - 1) ? trendState(i) : 0));
+    const strength = 0.5 + Math.min(0.5, (adx || 0) / 50);
+    reads.push({
+      key: "trend", name: "Trend", dir: regime, w: 1.2 * reliab(b), str: regime ? strength : 0, stat: b,
+      text: !has200 ? "Not enough history for the 200-day average yet."
+        : regime > 0 ? `Uptrend: price is above the 200-day average (${fmtP(s.sma200[last])}), and the 50-day is above it too.${adx > 25 ? " The trend is strong." : ""}`
+        : regime < 0 ? `Downtrend: price is below the 200-day average (${fmtP(s.sma200[last])}), and the 50-day is below it too.${adx > 25 ? " The trend is strong." : ""}`
+        : `No clear trend: price and the 50-day and 200-day averages are mixed.`,
+      extra: statText(b)
+    });
+  }
+  // Golden cross and death cross.
+  {
+    const fire = (i) => {
+      const a = s.sma50[i] - s.sma200[i], p = s.sma50[i - 1] - s.sma200[i - 1];
+      return Number.isFinite(a) && Number.isFinite(p) ? (p <= 0 && a > 0 ? 1 : p >= 0 && a < 0 ? -1 : 0) : 0;
+    };
+    const b = stat(fire), r = recentFire(fire, last, 20);
+    let text = "", watch = null;
+    if (r) text = `${r.dir > 0 ? "Golden cross" : "Death cross"} ${r.age === 0 ? "today" : r.age + " day" + (r.age === 1 ? "" : "s") + " ago"}: the 50-day average crossed ${r.dir > 0 ? "above" : "below"} the 200-day.`;
+    else if (has200 && last >= 5) {
+      const gap = s.sma50[last] - s.sma200[last], gap5 = s.sma50[last - 5] - s.sma200[last - 5];
+      const perDay = (gap - gap5) / 5;
+      if (perDay && Math.sign(perDay) !== Math.sign(gap)) {
+        const days = Math.round(-gap / perDay);
+        if (days > 0 && days <= 20) { text = `A ${gap < 0 ? "golden" : "death"} cross could come in about ${days} days if the averages keep moving this way.`; watch = `${gap < 0 ? "Golden" : "Death"} cross possible in about ${days} days`; }
+      }
+    }
+    if (text) reads.push({ key: "cross", name: "Moving average cross", dir: r ? r.dir : 0, w: 1 * reliab(b), str: r ? r.fresh : 0, stat: b, text, extra: r ? statText(b) : "", watch });
+  }
+  // MACD momentum.
+  {
+    const fire = (i) => {
+      const a = s.macd[i] - s.macdSig[i], p = s.macd[i - 1] - s.macdSig[i - 1];
+      return Number.isFinite(a) && Number.isFinite(p) ? (p <= 0 && a > 0 ? 1 : p >= 0 && a < 0 ? -1 : 0) : 0;
+    };
+    const b = stat(fire), r = recentFire(fire, last, 5);
+    const hist = s.macd[last] - s.macdSig[last], histPrev = s.macd[last - 1] - s.macdSig[last - 1];
+    if (r) reads.push({ key: "macd", name: "MACD momentum", dir: r.dir, w: 0.9 * reliab(b), str: r.fresh, stat: b,
+      text: `MACD crossed ${r.dir > 0 ? "above" : "below"} its signal line ${r.age === 0 ? "today" : r.age + " day" + (r.age === 1 ? "" : "s") + " ago"}: momentum is turning ${r.dir > 0 ? "up" : "down"}.`, extra: statText(b) });
+    else if (Number.isFinite(hist)) {
+      const dir = Math.sign(hist), building = Math.abs(hist) > Math.abs(histPrev);
+      reads.push({ key: "macd", name: "MACD momentum", dir, w: 0.9 * reliab(b), str: building ? 0.35 : 0.15, stat: b,
+        text: `Momentum is ${dir > 0 ? "up" : "down"} (MACD ${dir > 0 ? "above" : "below"} its signal line) and ${building ? "getting stronger" : "fading"}.`, extra: "" });
+    }
+  }
+  // RSI: stretched up or down.
+  {
+    const rsi = s.rsi[last];
+    const fire = (i) => (s.rsi[i - 1] < 30 && s.rsi[i] >= 30 ? 1 : s.rsi[i - 1] > 70 && s.rsi[i] <= 70 ? -1 : 0);
+    const b = stat(fire), r = recentFire(fire, last, 5);
+    let dir = 0, str = 0, text;
+    if (rsi < 30) { dir = 1; str = 0.8; text = `RSI is ${rsi.toFixed(0)}: oversold. Sellers may be running out.`; }
+    else if (rsi > 70) { dir = -1; str = 0.8; text = `RSI is ${rsi.toFixed(0)}: overbought. Buyers may be running out.`; }
+    else if (r) { dir = r.dir; str = r.fresh * 0.8; text = `RSI just came back ${r.dir > 0 ? "up from oversold" : "down from overbought"} (${rsi.toFixed(0)}).`; }
+    else if (regime > 0 && rsi >= 38 && rsi <= 50) { dir = 1; str = 0.4; text = `RSI is ${rsi.toFixed(0)}: a pullback inside an uptrend, a common place to add.`; }
+    else if (regime < 0 && rsi >= 50 && rsi <= 62) { dir = -1; str = 0.4; text = `RSI is ${rsi.toFixed(0)}: a bounce inside a downtrend, a common place to trim.`; }
+    else text = `RSI is ${rsi.toFixed(0)}: neither stretched up nor down.`;
+    if (dir && dir !== regime && regime !== 0) str *= 0.6; // Against the trend counts for less.
+    reads.push({ key: "rsi", name: "RSI", dir, w: 0.9 * reliab(b), str, stat: b, text, extra: dir ? statText(b) : "" });
+  }
+  // Bollinger Bands: stretched outside the bands, or breaking out of a squeeze.
+  {
+    const bwQ = quantile(s.bw.slice(Math.max(0, last - 120), last), 0.15);
+    const squeeze = s.bw[last - 1] <= bwQ;
+    const fireRev = (i) => (c[i] < s.bbL[i] && c[i - 1] >= s.bbL[i - 1] ? 1 : c[i] > s.bbU[i] && c[i - 1] <= s.bbU[i - 1] ? -1 : 0);
+    const fireSq = (i) => {
+      if (i < 121) return 0;
+      const q = quantile(s.bw.slice(i - 121, i - 1), 0.15);
+      if (!(s.bw[i - 1] <= q)) return 0;
+      return c[i] > s.bbU[i] ? 1 : c[i] < s.bbL[i] ? -1 : 0;
+    };
+    const pctB = (price - s.bbL[last]) / (s.bbU[last] - s.bbL[last]);
+    const rs = recentFire(fireSq, last, 5);
+    if (rs) {
+      const b = stat(fireSq);
+      reads.push({ key: "bbsq", name: "Bollinger squeeze breakout", dir: rs.dir, w: 1 * reliab(b), str: rs.fresh, stat: b,
+        text: `Price broke ${rs.dir > 0 ? "up" : "down"} out of a Bollinger squeeze (the bands were unusually tight). These moves often run.`, extra: statText(b) });
+    } else if (squeeze) {
+      reads.push({ key: "bbsq", name: "Bollinger squeeze", dir: 0, w: 0, str: 0, stat: { n: 0 },
+        text: `Bollinger Bands are squeezed tight between ${fmtP(s.bbL[last])} and ${fmtP(s.bbU[last])}. A big move often follows; the direction of the break matters.`,
+        watch: `Squeeze: a break above ${fmtP(s.bbU[last])} or below ${fmtP(s.bbL[last])} likely starts a bigger move` });
+    } else {
+      const b = stat(fireRev);
+      let dir = 0, str = 0;
+      if (pctB < 0) { dir = 1; str = 0.6; } else if (pctB > 1) { dir = -1; str = 0.6; }
+      if (dir && regime !== 0 && dir !== regime) str *= 0.6;
+      reads.push({ key: "bb", name: "Bollinger Bands", dir, w: 0.8 * reliab(b), str, stat: b,
+        text: pctB < 0 ? `Price is below the lower Bollinger Band (${fmtP(s.bbL[last])}): stretched down.`
+          : pctB > 1 ? `Price is above the upper Bollinger Band (${fmtP(s.bbU[last])}): stretched up.`
+          : `Price is inside the Bollinger Bands, ${pctB > 0.5 ? "in the upper half" : "in the lower half"}.`, extra: dir ? statText(b) : "" });
+    }
+  }
+  // Breakouts: a new 20-day high or low, checked against volume.
+  const vNow = (s.v[last] + s.v[last - 1] + s.v[last - 2]) / 3, vRatio = s.vAvg[last - 3] ? vNow / s.vAvg[last - 3] : 1;
+  {
+    const fire = (i) => {
+      if (i < 21) return 0;
+      let hi = -Infinity, lo = Infinity;
+      for (let j = i - 20; j < i; j++) { hi = Math.max(hi, s.h[j]); lo = Math.min(lo, s.l[j]); }
+      return c[i] > hi ? 1 : c[i] < lo ? -1 : 0;
+    };
+    const b = stat(fire), r = recentFire(fire, last, 3);
+    if (r) {
+      const volMul = vRatio >= 1.3 ? 1.2 : vRatio < 0.8 ? 0.6 : 1;
+      reads.push({ key: "brk", name: "20-day breakout", dir: r.dir, w: 1 * reliab(b), str: r.fresh * volMul, stat: b,
+        text: `Price made a new 20-day ${r.dir > 0 ? "high" : "low"}${vRatio >= 1.3 ? " on strong volume, which makes it more believable" : vRatio < 0.8 ? " on light volume, which makes it less believable" : ""}.`, extra: statText(b) });
+    }
+  }
+  // Divergence: price makes a new high or low that RSI doesn't agree with.
+  if (last > 45) {
+    const idxMax = (a, b, arr) => { let m = a; for (let i = a; i <= b; i++) if (arr[i] > arr[m]) m = i; return m; };
+    const idxMin = (a, b, arr) => { let m = a; for (let i = a; i <= b; i++) if (arr[i] < arr[m]) m = i; return m; };
+    const h1 = idxMax(last - 14, last, c), h0 = idxMax(last - 45, last - 15, c);
+    const l1 = idxMin(last - 14, last, c), l0 = idxMin(last - 45, last - 15, c);
+    if (c[h1] > c[h0] && s.rsi[h1] < s.rsi[h0] - 5 && last - h1 <= 7)
+      reads.push({ key: "div", name: "RSI divergence", dir: -1, w: 0.8, str: 0.6, stat: { n: 0 }, text: "Bearish divergence: price made a higher high but RSI made a lower one. The push up is losing strength." });
+    else if (c[l1] < c[l0] && s.rsi[l1] > s.rsi[l0] + 5 && last - l1 <= 7)
+      reads.push({ key: "div", name: "RSI divergence", dir: 1, w: 0.8, str: 0.6, stat: { n: 0 }, text: "Bullish divergence: price made a lower low but RSI made a higher one. Selling is losing strength." });
+  }
+
+  const piv = pivots(s, 4);
+  const lv = levels(s, piv, price, atr);
+  // Support and resistance.
+  {
+    const sup = lv.support, res = lv.resistance;
+    if (sup && price - sup.p <= atr) reads.push({ key: "sup", name: "Support", dir: 1, w: 0.8, str: 0.5, stat: { n: 0 },
+      text: `Price is sitting just above support at ${fmtP(sup.p)} (the chart turned there ${sup.touches} times). Buyers have stepped in here before.` });
+    if (res && res.p - price <= atr) reads.push({ key: "res", name: "Resistance", dir: -1, w: 0.8, str: 0.5, stat: { n: 0 },
+      text: `Price is just under resistance at ${fmtP(res.p)} (the chart turned there ${res.touches} times). Sellers have shown up here before.` });
+    // A level broken in the last few days.
+    for (const L of lv.all) {
+      const prev = c[last - 3];
+      if (prev >= L.p && price < L.p * 0.99 && L.touches >= 3) { reads.push({ key: "supbrk", name: "Support broken", dir: -1, w: 1, str: 0.8, stat: { n: 0 }, text: `Price broke below support at ${fmtP(L.p)} (${L.touches} touches). Old support often turns into a ceiling.` }); break; }
+      if (prev <= L.p && price > L.p * 1.01 && L.touches >= 3) { reads.push({ key: "resbrk", name: "Resistance broken", dir: 1, w: 1, str: 0.8, stat: { n: 0 }, text: `Price broke above resistance at ${fmtP(L.p)} (${L.touches} touches). Old resistance often turns into a floor.` }); break; }
+    }
+  }
+  const pats = patterns(s, piv, vRatio);
+  for (const p of pats) reads.push({ key: p.key, name: p.name, dir: p.dir, w: 1, str: Math.abs(p.score), stat: { n: 0 }, text: p.text, watch: p.watch });
+
+  // The two-year picture, for context.
+  const hi2 = Math.max(...s.h), lo2 = Math.min(...s.l);
+  const context = `Over 2 years ${coin} ranged ${fmtP(lo2)} to ${fmtP(hi2)}. Price is ${Math.round((1 - price / hi2) * 100)}% below that high.`;
+
+  const watches = [];
+  if (lv.support) watches.push(`Needs to hold ${fmtP(lv.support.p)} (support, ${lv.support.touches} touches)`);
+  if (has200 && regime > 0) watches.push(`Uptrend holds while price stays above ${fmtP(s.sma200[last])} (200-day average)`);
+  for (const r of reads) if (r.watch) watches.unshift(r.watch);
+
+  return { reads, regime, price, atr, rsi: s.rsi[last], vRatio, support: lv.support, resistance: lv.resistance, context, watches, sma20: s.sma20[last] };
+}
+
+// Bitcoin leads most coins, so its trend counts too.
+function btcRead(s) {
+  if (!s || s.c.length < 200) return null;
+  const i = s.c.length - 1, up = s.c[i] > s.sma200[i] && s.sma50[i] > s.sma200[i], dn = s.c[i] < s.sma200[i] && s.sma50[i] < s.sma200[i];
+  const mom = s.macd[i] > s.macdSig[i] ? 1 : -1;
+  const dir = up ? 1 : dn ? -1 : 0;
+  return { dir, score: dir * 0.4 + mom * 0.15, text: `Bitcoin is in ${up ? "an uptrend" : dn ? "a downtrend" : "no clear trend"}, with momentum ${mom > 0 ? "up" : "down"}. Most coins follow it.` };
+}
+
+// Headlines: words that tend to move markets, weighted. Negative is bearish.
+const NEWS_WORDS = [
+  [/\b(war|invasion|invades?|missile strikes?|airstrikes?|bombing|nuclear threat|declares? war)\b/i, -3.5, "geo"],
+  [/\b(crash(es|ed)?|collapse[sd]?|meltdown|capitulation|bank run|contagion)\b/i, -3, "mkt"],
+  [/\b(hack(ed)?|exploit(ed)?|stolen|drained|rug ?pull)\b/i, -2.5, "crypto"],
+  [/\b(bankrupt(cy)?|insolven(t|cy)|default(s|ed)?)\b/i, -2.5, "econ"],
+  [/\b(sec (sues|charges)|lawsuit|indicted|crackdown|ban(s|ned)? (crypto|bitcoin)|delist(s|ed|ing)?)\b/i, -2, "crypto"],
+  [/\brecession\b/i, -2, "econ"],
+  [/\b(rate hikes?|hikes? rates|raises? (interest )?rates|hawkish)\b/i, -2, "econ"],
+  [/\b(inflation (rises|rose|jumps|surges|heats|hotter)|hotter[- ]than[- ]expected|cpi (rises|jumps|hotter))\b/i, -2, "econ"],
+  [/\b(unemployment (rises|rose|jumps)|layoffs?|job losses|jobs report (misses|disappoints))\b/i, -1.5, "econ"],
+  [/\b(tariffs?|trade war|sanctions|government shutdown|shutdown)\b/i, -1.5, "geo"],
+  [/\b(sell-?off|plunge[sd]?|plummet(s|ed)?|tumble[sd]?|slump(s|ed)?|tank(s|ed)|dump(s|ed|ing)?|liquidat(ed|ions?)|bear market|outflows?)\b/i, -1.5, "mkt"],
+  [/\b(fears?|panic|uncertainty|warns?|downgrade[sd]?)\b/i, -0.8, "mkt"],
+  [/\b(rate cuts?|cuts? (interest )?rates|dovish|eas(es|ing) (policy|rates))\b/i, 2, "econ"],
+  [/\b(inflation (cools|eases|falls|slows)|cooler[- ]than[- ]expected|cpi (cools|falls|eases))\b/i, 2, "econ"],
+  [/\b(etf (approved|approval|inflows)|approves? .*etf|strategic (bitcoin )?reserve|institutional (buying|adoption))\b/i, 2.5, "crypto"],
+  [/\b(ceasefire|peace (deal|talks|agreement)|truce)\b/i, 2, "geo"],
+  [/\b(all[- ]time high|record high|ath)\b/i, 1.5, "mkt"],
+  [/\b(rall(y|ies|ied)|surge[sd]?|soar(s|ed)?|jump(s|ed)|bull (run|market)|breaks? out|inflows?|rebound(s|ed)?)\b/i, 1.5, "mkt"],
+  [/\b(adoption|partnership|partners with|integrat(es|ion)|upgrade[sd]?|launch(es|ed)?|stimulus|jobs report beats|strong jobs)\b/i, 1, "mkt"],
+];
+const NEWS_GROUP_W = { coin: 1.5, crypto: 1.3, markets: 1, news: 0.8 };
+function scoreHeadline(title) {
+  let w = 0, kinds = new Set();
+  for (const [re, val, kind] of NEWS_WORDS) if (re.test(title)) { w += val; kinds.add(kind); }
+  return { w: Math.max(-4, Math.min(4, w)), kinds };
+}
+function scoreNews(posts) {
+  let raw = 0, econRaw = 0, major = null;
+  const scored = [];
+  for (const p of posts) {
+    const { w, kinds } = scoreHeadline(p.title);
+    if (!w) continue;
+    const reach = Math.log10(10 + (p.ups || 0)) / 3;
+    const contrib = w * reach * (NEWS_GROUP_W[p.group] || 1);
+    raw += contrib;
+    if (kinds.has("econ")) econRaw += contrib;
+    const item = { ...p, w, contrib };
+    scored.push(item);
+    if (w <= -3 && (p.ups || 0) >= (p.group === "news" ? 5000 : 500) && (!major || contrib < major.contrib)) major = item;
+  }
+  scored.sort((a, b) => Math.abs(b.contrib) - Math.abs(a.contrib));
+  const score = Math.tanh(raw / 12), econ = Math.tanh(econRaw / 6);
+  return { score, econ, major, top: scored.slice(0, 5), counted: scored.length, total: posts.length };
+}
+
+// Puts it all together: one call (sell some, hold, or buy some) with sizes, a stop and a target.
+function decide(o) {
+  // o: { chart, btc, fng, news, qty, cost, cash, fee, coin }
+  const { chart, btc, fng, news, qty, cost, cash, fee, coin } = o;
+  let tech = 0, bull = 0, bear = 0;
+  for (const r of chart.reads) {
+    const v = r.dir * r.str * r.w;
+    tech += v;
+    if (v > 0.05) bull++; else if (v < -0.05) bear++;
+  }
+  let raw = tech;
+  const market = [];
+  if (btc && coin !== "BTC") { raw += btc.score; market.push(btc); }
+  if (fng) {
+    // Extreme fear has often been a buying chance, and extreme greed a time to take some off.
+    const f = fng.value, v = f <= 20 ? 0.5 : f <= 35 ? 0.2 : f >= 80 ? -0.5 : f >= 65 ? -0.2 : 0;
+    raw += v;
+    if (v > 0) bull++; else if (v < 0) bear++;
+  }
+  let newsTerm = 0;
+  if (news) {
+    newsTerm = news.score * 1.2;
+    // A major bearish event (war, a crash, a big hack) outweighs ordinary good headlines.
+    if (news.major) newsTerm = Math.min(newsTerm, -1.2) - 0.4;
+    raw += newsTerm;
+    if (newsTerm > 0.15) bull++; else if (newsTerm < -0.15) bear++;
+  }
+  const S = Math.tanh(raw / 2.5);
+  const price = chart.price, atr = chart.atr;
+  const avg = qty > 0 ? cost / qty : 0;
+  const breakEven = avg / (1 - fee); // Includes the fee on the sale.
+  const inProfit = qty > 0 && price > breakEven;
+  const gain = qty > 0 ? price * (1 - fee) - avg : 0;
+  const sup = chart.support?.p, res = chart.resistance?.p;
+  const round5 = (x) => Math.round(x / 5) * 5;
+  const out = { S, bull, bear, inProfit, breakEven, fee };
+
+  // Selling: lean on the signal, and take some profit when price is stretched or the news turns bad.
+  let sellScore = -S;
+  const sellWhy = [];
+  if (inProfit && chart.rsi > 70) { sellScore += 0.2; sellWhy.push("price is overbought while you're in profit"); }
+  if (inProfit && res && res - price <= atr) { sellScore += 0.15; sellWhy.push("price is at resistance while you're in profit"); }
+  if (inProfit && news?.major) { sellScore += 0.35; sellWhy.push("major bad news while you're in profit"); }
+  if (!inProfit) sellScore -= 0.15; // Selling at a loss needs a stronger reason.
+  const buyStretched = chart.sma20 && price - chart.sma20 > 2 * atr;
+
+  if (qty > 0 && sellScore >= 0.25 && sellScore >= S) {
+    const pct = Math.max(10, Math.min(50, round5(10 + (sellScore - 0.25) * 80)));
+    const sellQty = qty * pct / 100, proceeds = sellQty * price * (1 - fee);
+    out.action = "sell"; out.pct = pct; out.qtyOut = sellQty; out.proceeds = proceeds; out.profit = proceeds - avg * sellQty;
+    out.extraWhy = sellWhy;
+    out.stop = Math.max(price - 2.5 * atr, sup ? sup - 0.5 * atr : 0);
+    out.target = res || null;
+  } else if (cash > 0 && S >= 0.25 && !news?.major) {
+    let pct = Math.max(10, Math.min(50, round5(10 + (S - 0.25) * 80)));
+    if (buyStretched) pct = Math.max(10, round5(pct / 2));
+    const spend = cash * pct / 100;
+    out.action = "buy"; out.pct = pct; out.spend = spend; out.qtyIn = spend * (1 - fee) / price;
+    out.stretched = buyStretched;
+    // Stop below support, and a target at least twice as far as the stop: small losses, bigger wins.
+    const stop = Math.max(price - 3 * atr, sup && sup < price - 0.5 * atr ? sup - 0.5 * atr : price - 1.5 * atr);
+    out.stop = stop;
+    out.target = Math.max(res || 0, price + 2 * (price - stop));
+    out.rr = (out.target - price) / (price - stop);
+  } else {
+    out.action = "hold";
+    out.waitNews = !!(news?.major && S >= 0.25 && cash > 0);
+    out.stop = qty > 0 ? Math.max(price - 2.5 * atr, sup ? sup - 0.5 * atr : 0) : null;
+    out.buyZone = sup || null; out.trimZone = res || null;
+  }
+  // How strong the call is: for a sale this includes the profit-taking reasons above.
+  const strength = out.action === "sell" ? Math.max(sellScore, -S) : Math.abs(S);
+  out.confidence = strength >= 0.6 ? "strong" : strength >= 0.35 ? "moderate" : "weak";
+  return out;
+}
+
+
+const COIN_SUBS = { XLM: "Stellar", BTC: "Bitcoin", ETH: "ethereum", XRP: "XRP", SOL: "solana", ADA: "cardano", DOGE: "dogecoin", HBAR: "Hedera", ALGO: "AlgorandOfficial", LTC: "litecoin", LINK: "Chainlink", AVAX: "Avax", DOT: "Polkadot", SHIB: "SHIBArmy" };
+const NEWS_GROUPS = {
+  crypto: ["CryptoCurrency", "CryptoMarkets", "Bitcoin"],
+  markets: ["stocks", "StockMarket", "investing", "economics", "Economy"],
+  news: ["news", "worldnews", "politics"],
+};
+const sig = { candles: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
+
+async function redditHot(subs, group) {
+  const list = subs.join("+");
+  const urls = [`https://www.reddit.com/r/${list}/hot.json?limit=40&raw_json=1`, `https://api.reddit.com/r/${list}/hot?limit=40&raw_json=1`];
+  for (const url of urls) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) continue;
+      const j = await r.json();
+      const now = Date.now() / 1000;
+      return (j?.data?.children || []).map((c) => c.data).filter((d) => d && !d.stickied && now - d.created_utc < 3 * 86400)
+        .map((d) => ({ title: String(d.title || ""), ups: d.ups || 0, url: "https://www.reddit.com" + d.permalink, sub: d.subreddit, group }));
+    } catch (e) { /* try the next address */ }
+  }
+  return null;
+}
+async function loadNews(sym) {
+  sig.newsAt = Date.now();
+  const jobs = Object.entries(NEWS_GROUPS).map(([g, subs]) => redditHot(subs, g));
+  if (COIN_SUBS[sym] && sym !== "BTC") jobs.push(redditHot([COIN_SUBS[sym]], "coin"));
+  const parts = await Promise.all(jobs);
+  // The same story is often posted in several communities: count it once, with its biggest audience.
+  const byTitle = new Map();
+  for (const p of parts.filter(Boolean).flat()) { const k = p.title.toLowerCase().trim(); if (!byTitle.has(k) || byTitle.get(k).ups < p.ups) byTitle.set(k, p); }
+  const posts = [...byTitle.values()];
+  if (!parts.some(Boolean)) { sig.news = null; sig.newsState = "failed"; sig.newsAt = Date.now() - 8 * 60000; }
+  else { sig.news = scoreNews(posts); sig.newsState = "ok"; }
+  renderSignals();
+}
+async function loadFearGreed() {
+  try {
+    const r = await fetch("https://api.alternative.me/fng/?limit=1");
+    const d = (await r.json()).data[0];
+    sig.fng = { value: +d.value, label: d.value_classification };
+    sig.fngAt = Date.now();
+  } catch (e) { /* counted without it */ }
+}
+async function loadSignalData(force) {
+  const sym = chartSym;
+  if (!sym || sig.loading) return;
+  sig.loading = true;
+  try {
+    const jobs = [fetchCandles(sym, { base: 86400, days: 730 }, force).then((raw) => { sig.candles[sym] = raw; }, () => { if (!sig.candles[sym]) sig.candles[sym] = null; })];
+    if (sym !== "BTC") jobs.push(fetchCandles("BTC", { base: 86400, days: 400 }, force).then((raw) => { sig.candles.BTC = raw; }, () => {}));
+    if (Date.now() - sig.fngAt > 30 * 60000) jobs.push(loadFearGreed());
+    await Promise.all(jobs);
+  } finally { sig.loading = false; }
+  renderSignals();
+  if (Date.now() - sig.newsAt > 10 * 60000) loadNews(sym);
+}
+
+function dailyRows(raw, live) {
+  const rows = [...raw].sort((a, b) => a[0] - b[0]).map((r) => ({ t: r[0], l: r[1], h: r[2], o: r[3], c: r[4], v: r[5] || 0 }));
+  // Today's candle uses the live price, so the read matches the tiles.
+  const last = rows[rows.length - 1];
+  if (last && live > 0 && Date.now() / 1000 - last.t < 86400) { last.c = live; last.h = Math.max(last.h, live); last.l = Math.min(last.l, live); }
+  return rows;
+}
+// Your usual fee as a share of what you paid, from your own trades.
+function feeRate() {
+  const r = trades.filter((t) => t.fee > 0 && t.qty > 0 && t.price > 0).map((t) => t.fee / (t.qty * t.price)).sort((a, b) => a - b);
+  if (!r.length) return { rate: 0.006, assumed: true };
+  return { rate: Math.min(0.05, r[Math.floor(r.length / 2)]), assumed: false };
+}
+function sigItem(dir, textMain, stat, link) {
+  const li = document.createElement("li");
+  const a = text("span", "arr " + (dir > 0 ? "up" : dir < 0 ? "down" : "flat"), dir > 0 ? "↑" : dir < 0 ? "↓" : "•");
+  const body = document.createElement("span");
+  if (link && /^https:\/\//.test(link)) { const an = document.createElement("a"); an.href = link; an.target = "_blank"; an.rel = "noopener"; an.textContent = textMain; body.append(an); }
+  else body.append(document.createTextNode(textMain));
+  if (stat) body.append(text("span", "stat", stat));
+  li.append(a, body);
+  return li;
+}
+function setSig(call, cls, sub) {
+  el.sigCall.textContent = call;
+  el.sigCall.className = "sigCall " + (cls || "");
+  el.sigSub.replaceChildren();
+  if (sub) el.sigSub.append(...sub);
+}
+const bold = (s) => text("b", "", s);
+const plain = (s) => document.createTextNode(s);
+
+let lastSigRead = null;
+function renderSignals() {
+  const sym = chartSym;
+  el.sigCoin.textContent = sym ? `· ${sym}` : "";
+  showCash();
+  const done = () => refitBuys();
+  if (!sym) { setSig("Add a buy to get a signal.", "", null); el.sigMood.textContent = ""; el.sigWatch.hidden = true; return done(); }
+  const raw = sig.candles[sym];
+  if (raw === undefined) { if (!lastSigRead || lastSigRead !== sym) setSig("Reading the chart…", "", null); return done(); }
+  if (!raw || raw.length < 60) { setSig(`Not enough chart history for ${sym}.`, "", null); return done(); }
+  const live = prices[sym]?.price;
+  const chart = readChart(sigSeries(dailyRows(raw, live)), sym);
+  const btc = sym !== "BTC" && sig.candles.BTC ? btcRead(sigSeries(dailyRows(sig.candles.BTC, prices.BTC?.price))) : null;
+  const h = summarize(trades).by[sym] || { qty: 0, cost: 0 };
+  const cash = Math.max(0, cashNow() ?? 0);
+  const fee = feeRate();
+  const d = decide({ chart, btc, fng: sig.fng, news: sig.news, qty: h.qty, cost: h.cost, cash, fee: fee.rate, coin: sym });
+  lastSigRead = sym;
+
+  const lean = d.S >= 0.25 ? "Leans buy" : d.S <= -0.25 ? "Leans sell" : "Neutral";
+  const confText = (d.action === "hold" ? lean : `${d.confidence[0].toUpperCase() + d.confidence.slice(1)} signal`) + ` · ${d.bull} bullish, ${d.bear} bearish`;
+  const conf = text("span", "sigConf", confText);
+  if (d.action === "sell") {
+    setSig(`Sell ${d.pct}% of your ${sym}`, "sell", [
+      plain(`About ${qtyRound.format(d.qtyOut)} ${sym} ≈ `), bold(usd.format(d.proceeds)), plain(" after fees, "),
+      bold(signed(d.profit)), plain(` ${d.profit >= 0 ? "profit" : "loss"}. Stop for the rest ${fmtP(d.stop)}${d.target ? ` · Next target ${fmtP(d.target)}` : ""}.`), conf]);
+  } else if (d.action === "buy") {
+    setSig(`Buy with ${d.pct}% of your cash`, "buy", [
+      bold(usd.format(d.spend)), plain(` ≈ ${qtyRound.format(d.qtyIn)} ${sym} after fees. Stop ${fmtP(d.stop)} · Target ${fmtP(d.target)} (${d.rr.toFixed(1)} to 1).`),
+      plain(d.stretched ? ` Price is stretched, so this is half size; add more on a pullback near ${fmtP(chart.sma20)}.` : ""), conf]);
+  } else {
+    let why;
+    if (d.waitNews) why = "Signals lean buy, but major bad news is out. Waiting is safer.";
+    else if (d.S >= 0.25 && !(cash > 0)) why = "Enter your cash to spend to get a buy size.";
+    else if (d.S <= -0.25 && !(h.qty > 0)) why = `Signals lean sell, and you hold no ${sym}.`;
+    else if (d.S <= -0.25 && !d.inProfit) why = "Signals lean sell, but not strongly enough to sell at a loss.";
+    else why = "Nothing strong either way.";
+    const zones = [d.buyZone ? `Buy near ${fmtP(d.buyZone)}` : "", d.trimZone ? `Trim near ${fmtP(d.trimZone)}` : "", d.stop && !(d.buyZone && Math.abs(d.stop - d.buyZone) < chart.atr * 0.3) ? `Stop ${fmtP(d.stop)}` : ""].filter(Boolean).join(" · ");
+    setSig("Hold", "", [plain(why + (zones ? " " + zones + "." : "")), conf]);
+  }
+
+  // The mood line: trend, fear and greed, news.
+  const mood = [chart.regime > 0 ? "Uptrend" : chart.regime < 0 ? "Downtrend" : "No clear trend"];
+  if (sig.fng) mood.push(`Fear & greed ${sig.fng.value}`);
+  if (sig.news) mood.push(sig.news.major ? "Major bad news" : `News ${sig.news.score > 0.15 ? "positive" : sig.news.score < -0.15 ? "negative" : "mixed"}`);
+  el.sigMood.textContent = mood.join(" · ");
+  el.sigWatch.textContent = chart.watches[0] || "";
+  el.sigWatch.hidden = !chart.watches.length;
+
+  // Why: every signal, strongest first, with how often it worked on this coin.
+  const items = [];
+  for (const r of chart.reads) items.push({ v: r.dir * r.str * r.w, dir: r.dir, t: r.text, stat: r.extra });
+  if (btc) items.push({ v: btc.score, dir: Math.sign(btc.score), t: btc.text });
+  if (sig.fng) {
+    const f = sig.fng.value;
+    items.push({ v: f <= 35 ? 0.3 : f >= 65 ? -0.3 : 0, dir: f <= 35 ? 1 : f >= 65 ? -1 : 0,
+      t: `Fear & greed index is ${f} (${sig.fng.label}). ${f <= 20 ? "Extreme fear has often been a buying chance." : f >= 80 ? "Extreme greed has often come before pullbacks." : f <= 35 ? "Fear leans toward buying." : f >= 65 ? "Greed leans toward taking some profit." : "Neutral."}` });
+  }
+  if (sig.news) {
+    const n = sig.news;
+    items.push({ v: n.major ? -2 : n.score, dir: n.major ? -1 : Math.sign(Math.round(n.score * 5)),
+      t: n.major ? `Major bad news is out: "${n.major.title}". That weighs heavily, more so when you're in profit.`
+        : `Headlines lean ${n.score > 0.15 ? "positive" : n.score < -0.15 ? "negative" : "mixed"} (${n.counted} market-moving posts out of ${n.total}).${Math.abs(n.econ) > 0.15 ? ` Economy news (inflation, rates, jobs) leans ${n.econ > 0 ? "positive" : "negative"}.` : ""}` });
+  }
+  for (const w of d.extraWhy || []) items.push({ v: -0.5, dir: -1, t: `Taking some profit because ${w}.` });
+  items.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+  el.sigList.replaceChildren(...items.map((x) => sigItem(x.dir, x.t, x.stat)), sigItem(0, chart.context), ...chart.watches.slice(1, 4).map((w) => sigItem(0, "Watch: " + w + ".")));
+
+  el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `r/${p.sub} · ${p.ups.toLocaleString()} upvotes`, p.url)));
+  el.sigNewsHead.hidden = !(sig.news?.top || []).length;
+  const newsNote = sig.newsState === "ok" ? "Headlines come from Reddit and are checked every 10 minutes."
+    : sig.newsState === "failed" ? "Couldn't reach Reddit, so news isn't counted right now." : "Checking Reddit headlines…";
+  el.sigNote.textContent = `This is a rules-based read of the chart, the market and the news. It can be wrong, and you decide. Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
+  done();
+}
+
+// On a laptop, the buys fill the space under the signal; the rest open from Show more.
+function refitBuys() {
+  if (!window.matchMedia("(min-width: 900px)").matches) return;
+  while (el.tradesMore.firstChild) el.trades.append(el.tradesMore.firstChild);
+  const wasOpen = el.moreBuys.open;
+  el.moreBuys.open = false;
+  el.moreBuys.hidden = false;
+  const box = el.buysBox;
+  while (box.scrollHeight > box.clientHeight + 1 && el.trades.children.length > 1) el.tradesMore.prepend(el.trades.lastElementChild);
+  const rest = el.tradesMore.children.length;
+  el.moreBuys.hidden = rest === 0;
+  el.moreSum.textContent = `Show ${rest} more`;
+  if (wasOpen && rest) el.moreBuys.open = true;
+}
+
 function render() {
   const buyCount = trades.filter((t) => t.side !== "sell").length;
   el.buysSum.textContent = `Buys (${buyCount})`;
@@ -1562,7 +2402,7 @@ function render() {
   const sym = latest ? latest.coin : "";
   el.mktLabel.textContent = sym ? `Market price · ${sym}` : "Market price";
   el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting…";
-  if (sym !== chartSym) { chartSym = sym; loadChart(); }
+  if (sym !== chartSym) { chartSym = sym; loadChart(); loadSignalData(); }
   loadPortfolio();
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
@@ -1623,13 +2463,15 @@ function render() {
   const rest = Math.max(0, sorted.length - shown);
   el.moreBuys.hidden = rest === 0;
   el.moreSum.textContent = `Show ${rest} more`;
+  renderSignals();
 }
 
 // How many buys fit in the card: seven on a tall screen, five on a shorter one.
 // On a phone (narrower than the laptop layout) the card shows only the last two buys. The rest open from Show more.
+// On a laptop every buy starts in the card, and refitBuys moves the ones that don't fit under Show more.
 function shownInCard() {
   if (window.matchMedia("(max-width: 899px)").matches) return 2;
-  return window.matchMedia("(max-height: 960px)").matches ? 8 : 7;
+  return Infinity;
 }
 
 // Redraw the charts and buys list when the window changes size, so they fit the new height.
@@ -1640,6 +2482,7 @@ window.addEventListener("resize", () => {
     if (chartData) redrawChart();
     if (portBars) drawPortfolio(portBars);
     if (shownInCard() !== lastShown) render();
+    else refitBuys();
   }, 150);
 });
 
@@ -1716,6 +2559,7 @@ function saveDeleted(set) {
 // Combines this device's buys with the copy on GitHub. Buys are kept by id, and a delete on any device wins.
 function mergeWith(remote) {
   const dead = readDeleted();
+  adoptCash(remote.cash);
   for (const id of remote.deleted || []) dead.add(id);
   saveDeleted(dead);
   const byId = new Map();
@@ -1746,7 +2590,7 @@ async function backupNow() {
       applyMerged(merged);
       const body = {
         message: `Backup ${new Date().toISOString()}`,
-        content: utf8ToBase64(JSON.stringify({ savedAt: new Date().toISOString(), trades: merged, deleted: dead }, null, 2)),
+        content: utf8ToBase64(JSON.stringify({ savedAt: new Date().toISOString(), trades: merged, deleted: dead, cash: readCash() }, null, 2)),
       };
       if (sha) body.sha = sha;
       const r = await fetch(`https://api.github.com/repos/${s.repo}/contents/${BACKUP_PATH}`, {
@@ -1770,11 +2614,13 @@ async function pullNow() {
   try {
     const { remote } = await readRemote(s);
     const before = trades.map((t) => t.id).sort().join("|");
+    const cashBefore = readCash()?.at || "";
     const { merged } = mergeWith(remote);
     const onGitHub = new Set((remote.trades || []).map((t) => t.id));
-    if (merged.map((t) => t.id).sort().join("|") !== before) applyMerged(merged);
-    // A buy made here that GitHub doesn't have yet gets sent up.
-    if (merged.some((t) => !onGitHub.has(t.id))) scheduleBackup();
+    if (merged.map((t) => t.id).sort().join("|") !== before || (readCash()?.at || "") !== cashBefore) applyMerged(merged);
+    // A buy made here that GitHub doesn't have yet gets sent up, and so does a cash amount typed here.
+    const mine = readCash();
+    if (merged.some((t) => !onGitHub.has(t.id)) || (mine && (!remote.cash || mine.at > remote.cash.at))) scheduleBackup();
   } catch (e) { /* offline or GitHub busy: try again next minute */ }
 }
 
@@ -1793,6 +2639,7 @@ async function restoreFromGitHub() {
     if (!f) { setBkState("No backup found in that repo yet."); return; }
     const data = JSON.parse(base64ToUtf8(f.content));
     const incoming = Array.isArray(data.trades) ? data.trades : [];
+    adoptCash(data.cash);
     const have = new Set(trades.map((t) => t.id));
     let added = 0;
     for (const t of incoming) if (t?.id && !have.has(t.id)) { trades.push(t); added++; }
@@ -1858,6 +2705,11 @@ $("zoomOutBtn").addEventListener("click", () => zoom(1));
 $("zoomAllBtn").addEventListener("click", () => { if (chartData) chartVisible = chartData.candles.length; chartEnd = 0; redrawChart(); });
 setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
 setInterval(() => { if (!document.hidden && trades.length) loadPortfolio(true); }, PORT_TTL);
+setInterval(() => { if (!document.hidden && chartSym) loadSignalData(true); }, 60 * 1000);
+el.cash.addEventListener("focus", () => { const v = cashNow(); el.cash.value = v === null ? "" : String(Math.round(v * 100) / 100); el.cash.select(); });
+el.cash.addEventListener("blur", commitCash);
+el.cash.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.cash.blur(); } });
+el.sigWhyBox.addEventListener("toggle", refitBuys);
 if (trades.length) loadPrices();
 
 // Lava lamp background, drawn behind the cards on screens wider than a phone. Bounce only, blobs rise from below the bottom edge.
