@@ -90,6 +90,10 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .spent { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
 .holding .live { grid-column: 1 / -1; font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
 .micRow { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+/* Lava lamp background: only on screens wider than a phone (899px and under is a phone). */
+#lava { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; display: none; }
+@media (min-width: 900px) { #lava { display: block; } }
+.wrap { position: relative; z-index: 1; }
 .micPair { display: flex; align-items: center; justify-content: center; gap: 28px; width: 100%; }
 section[aria-labelledby="totalsHead"] > div:first-child, section[aria-labelledby="addHead"] > h2 { text-align: center; }
 .mic { flex: 0 0 auto; width: 72px; height: 72px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; position: relative; box-shadow: 0 8px 24px -8px var(--accent); }
@@ -246,6 +250,7 @@ details[open] summary { margin-bottom: 12px; }
 </style>
 </head>
 <body>
+<canvas id="lava" aria-hidden="true"></canvas>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <main class="wrap">
   <header class="header">
@@ -390,7 +395,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.32</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.33</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1447,7 +1452,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.32";
+const APP_VERSION = "0.8.33";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1806,6 +1811,90 @@ $("zoomAllBtn").addEventListener("click", () => { if (chartData) chartVisible = 
 setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
 setInterval(() => { if (!document.hidden && trades.length) loadPortfolio(true); }, PORT_TTL);
 if (trades.length) loadPrices();
+
+// Lava lamp background, drawn behind the cards on screens wider than a phone. Bounce only, blobs rise from below the bottom edge.
+(function lavaBackground() {
+  const canvas = document.getElementById("lava");
+  const wide = window.matchMedia("(min-width: 900px)");
+  const W = 80, H = 60, GREEN = [109, 211, 3];
+  const SPEED = 0.26, BUOY = 0.005, WANDER = 0.03, SPAWN = 0.045, ALPHA = 0.16;
+  const MIN_T = 4, MAX_T = 7, RMIN = 0.028, RMAX = 0.168;
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(W, H);
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const M = Math.min(W, H);
+    const sizes = Array.from({ length: 12 }, (_, i) => (RMIN + (RMAX - RMIN) * i / 11) * M);
+    const pick = () => sizes[Math.floor(Math.random() * 12)];
+    const make = (r, y) => ({ x: Math.random() * W, y, r, m: r * r, sf: Math.pow(sizes[0] / r, 0.35), vx: rnd(-1, 1) * SPEED * 0.5, vy: -SPEED * rnd(0.4, 1), hot: true });
+    let blobs = [];
+    let target = MIN_T, frames = 0;
+    for (let k = 0; k < target; k++) blobs.push(make(pick(), H + rnd(0, H * 0.5)));
+
+    function bounce() {
+      for (let i = 0; i < blobs.length; i++) {
+        for (let j = i + 1; j < blobs.length; j++) {
+          const a = blobs[i], b = blobs[j];
+          let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+          if (d >= a.r + b.r) continue;
+          if (d < 1e-6) { dx = 1e-3; dy = 0; d = 1e-3; }
+          const nx = dx / d, ny = dy / d;
+          const overlap = a.r + b.r - d, total = a.m + b.m;
+          a.x -= nx * overlap * (b.m / total); a.y -= ny * overlap * (b.m / total);
+          b.x += nx * overlap * (a.m / total); b.y += ny * overlap * (a.m / total);
+          const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+          if (vn > 0) {
+            const k = (2 * vn) / total;
+            a.vx -= k * b.m * nx; a.vy -= k * b.m * ny;
+            b.vx += k * a.m * nx; b.vy += k * a.m * ny;
+          }
+        }
+      }
+    }
+
+    function step() {
+      if (document.hidden || !wide.matches) { setTimeout(step, 500); return; }
+      frames++;
+      if (frames % 200 === 1) target = MIN_T + Math.floor(Math.random() * (MAX_T - MIN_T + 1));
+      if (blobs.length < target && Math.random() < SPAWN) blobs.push(make(pick(), H + sizes[0]));
+      for (const b of blobs) {
+        // A rising blob cools once it passes the top, then sinks.
+        if (b.hot && b.y < -b.r * 0.3) b.hot = false;
+        b.vy += b.hot ? -BUOY : BUOY;
+        const vcap = SPEED * b.sf * 1.5;
+        b.vy = Math.max(-vcap, Math.min(vcap, b.vy));
+        b.vx += rnd(-1, 1) * WANDER;
+        const hcap = SPEED * b.sf;
+        b.vx = Math.max(-hcap, Math.min(hcap, b.vx));
+        b.x += b.vx * b.sf; b.y += b.vy * b.sf;
+        if (b.x < b.r && b.vx < 0) b.vx = -b.vx;
+        if (b.x > W - b.r && b.vx > 0) b.vx = -b.vx;
+      }
+      // Blobs that sink off the bottom are gone for good.
+      blobs = blobs.filter((b) => b.hot || b.y < H + b.r);
+      bounce();
+      const d = img.data;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          let f = 0;
+          for (const b of blobs) { const dx = x - b.x, dy = y - b.y; f += (b.r * b.r) / (dx * dx + dy * dy + 1); }
+          const i = (y * W + x) * 4;
+          d[i] = GREEN[0]; d[i + 1] = GREEN[1]; d[i + 2] = GREEN[2];
+          d[i + 3] = f >= 1.0 ? 255 * ALPHA : 0;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      setTimeout(step, 50);
+    }
+    step();
+  }
+  if (wide.matches) start();
+  wide.addEventListener("change", () => { if (wide.matches) start(); });
+})();
 </script>
 </body>
 </html>
