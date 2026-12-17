@@ -138,6 +138,9 @@ textarea { resize: vertical; min-height: 68px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; justify-content: center; }
 .btn { font: inherit; font-weight: 600; font-size: 15px; text-align: center; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; padding: 12px 18px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; transition: opacity 0.15s, transform 0.05s; }
 .btn:active { transform: scale(0.98); }
+.sideToggle { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+.sideToggle button { flex: 0 1 140px; font: inherit; font-size: 15px; font-weight: 600; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; }
+.sideToggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .btn.ghost { background: transparent; }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
@@ -279,6 +282,10 @@ details[open] summary { margin-bottom: 12px; }
     </div>
 
     <form id="entry" novalidate>
+      <div class="sideToggle" role="group" aria-label="Buy or sell">
+        <button type="button" id="sideBuy" aria-pressed="true">Buy</button>
+        <button type="button" id="sideSell" aria-pressed="false">Sell</button>
+      </div>
       <div class="fields">
         <label>Coin
           <input id="coin" type="text" autocomplete="off" autocapitalize="characters" placeholder="BTC">
@@ -296,7 +303,7 @@ details[open] summary { margin-bottom: 12px; }
           <input id="when" type="date">
         </label>
       </div>
-      <p class="preview"><span>Total paid</span><b id="preview">$0.00</b></p>
+      <p class="preview"><span id="previewLabel">Total paid</span><b id="preview">$0.00</b></p>
       <div class="actions">
         <button class="btn primary" id="save" type="submit" disabled>Save buy</button>
         <button class="btn ghost" id="clear" type="button">Clear</button>
@@ -374,7 +381,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.15</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.16</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -407,7 +414,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), sideBuy: $("sideBuy"), sideSell: $("sideSell"), previewLabel: $("previewLabel"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
   totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
@@ -418,7 +425,8 @@ const el = {
   bkForget: $("bkForget"), bkState: $("bkState")
 };
 
-let trades = [];   // { id, coin, qty, price, at }
+let trades = [];   // { id, coin, qty, price, at, side: "sell" for sales, otherwise a buy }
+let side = "buy";  // the form: buy or sell
 let prices = {};   // symbol -> { price, change }
 let priceNote = "";
 
@@ -514,7 +522,8 @@ function parseTrade(raw) {
   const qtyF = found.find((f) => f.isQty && !f.isPrice) || found.find((f) => !f.isPrice) || null;
   const others = found.filter((f) => f !== qtyF);
   const priceF = others.filter((f) => f.isPrice).pop() || others[others.length - 1] || null;
-  return { coin, qty: qtyF ? qtyF.value : null, price: priceF ? priceF.value : null, fee, date: dp.date };
+  const side = /\b(sold|sell|sale)\b/i.test(raw) ? "sell" : "buy";
+  return { coin, qty: qtyF ? qtyF.value : null, price: priceF ? priceF.value : null, fee, date: dp.date, side };
 }
 
 // Splits a spoken or typed note into separate buys. A sentence break, "and", "also", "then" or "plus"
@@ -539,7 +548,7 @@ function splitBuys(raw) {
 }
 
 function stageAll(result) {
-  staged = result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, fee: p.fee || 0, date: p.date || el.when.value || ymd(new Date()) }));
+  staged = result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, fee: p.fee || 0, side: p.side || "buy", date: p.date || el.when.value || ymd(new Date()) }));
   el.utter.value = "";
   syncHeard();
   renderStaged();
@@ -554,8 +563,11 @@ function renderStaged() {
     li.className = "trade";
     const left = document.createElement("div");
     const when = new Date(t.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
-      text("div", "when", `${when} · ${usdPrecise.format(buyCost(t))} total${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}${prices[t.coin] ? ` · now ${usdPrecise.format(prices[t.coin].price)}` : ""}`));
+    const isSell = t.side === "sell";
+    left.append(text("div", "what", `${isSell ? "Sold" : ""}${isSell ? " " : ""}${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
+      isSell
+        ? text("div", "when", `${when} · ${usdPrecise.format(t.qty * t.price - (t.fee || 0))} received${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}`)
+        : text("div", "when", `${when} · ${usdPrecise.format(buyCost(t))} total${t.fee ? ` · fee ${usdPrecise.format(t.fee)}` : ""}${prices[t.coin] ? ` · now ${usdPrecise.format(prices[t.coin].price)}` : ""}`));
     const rm = text("button", "del", "Remove");
     rm.type = "button";
     rm.addEventListener("click", () => { staged.splice(i, 1); renderStaged(); });
@@ -569,13 +581,18 @@ function saveStaged() {
   if (!staged.length) return;
   const n = staged.length;
   const before = averages();
+  let skipped = [];
   for (const t of staged) {
-    trades.push({ id: newId(), coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, ...whenFields(t.date) });
+    if (t.side === "sell") {
+      const held = summarize(trades).by[t.coin]?.qty || 0;
+      if (t.qty > held + 1e-9) { skipped.push(`${t.qty} ${t.coin} (you hold ${held})`); continue; }
+    }
+    trades.push({ id: newId(), coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, side: t.side, ...whenFields(t.date) });
   }
   staged = [];
   renderStaged();
-  setStatus(`Saved ${n} buy${n === 1 ? "" : "s"}.`);
-  showToast(`${n} buy${n === 1 ? "" : "s"} saved`);
+  setStatus(`Saved ${n} trade${n === 1 ? "" : "s"}.${skipped.length ? " Not saved, you don't hold enough: " + skipped.join("; ") + "." : ""}`);
+  showToast(`${n} trade${n === 1 ? "" : "s"} saved`);
   changed();
   floatOldAverages(before);
   loadPrices();
@@ -598,6 +615,7 @@ function readUtter() {
   if (p.price != null) el.price.value = String(p.price);
   if (p.fee) el.fee.value = String(p.fee);
   if (p.date) el.when.value = p.date;
+  setSide(p.side || "buy");
   setStatus(p.coin && p.qty != null && p.price != null
     ? ""
     : "Couldn't find all three. Fill in what's missing.");
@@ -608,7 +626,8 @@ const priceAsked = new Set();
 function updatePreview() {
   const q = num(el.qty.value), p = num(el.price.value);
   const valid = el.coin.value.trim() && q > 0 && p > 0;
-  el.preview.textContent = (q > 0 && p > 0) ? usdPrecise.format(q * p + feeNum(el.fee.value)) : "$0.00";
+  const amount = side === "sell" ? q * p - feeNum(el.fee.value) : q * p + feeNum(el.fee.value);
+  el.preview.textContent = (q > 0 && p > 0) ? usdPrecise.format(amount) : "$0.00";
   el.save.disabled = !valid;
   // Fetches the live price of a coin typed into the form, once per coin.
   const sym = el.coin.value.trim().toUpperCase();
@@ -646,9 +665,8 @@ const qtyRound = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const pctFmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Average entry price of a coin, fees included, which is also its break-even price.
 function avgEntry(sym) {
-  let qty = 0, cost = 0;
-  for (const tr of trades) if (tr.coin === sym) { qty += tr.qty; cost += buyCost(tr); }
-  return qty > 0 ? cost / qty : null;
+  const h = summarize(trades).by[sym];
+  return h ? h.cost / h.qty : null;
 }
 
 
@@ -694,17 +712,33 @@ function save(e) {
   if (!coin || !(qty > 0) || !(price > 0)) { setStatus("Need a coin, an amount above zero, and a price above zero."); return; }
   const dateStr = el.when.value || ymd(new Date());
   const fee = feeNum(el.fee.value);
+  if (side === "sell") {
+    const held = summarize(trades).by[coin]?.qty || 0;
+    if (qty > held + 1e-9) { setStatus(`You hold ${qtyFmt.format(held)} ${coin}, so you can sell at most that.`); return; }
+  }
   const before = averages();
-  trades.push({ id: newId(), coin, qty, price, fee, ...whenFields(dateStr) });
+  trades.push({ id: newId(), coin, qty, price, fee, side, ...whenFields(dateStr) });
   el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
   syncHeard();
   updatePreview();
-  setStatus(`Saved ${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
-  showToast(`Buy saved: ${qtyFmt.format(qty)} ${coin} · ${shortDate(dateStr)}`);
+  setStatus(`Saved ${side === "sell" ? "sale of " : ""}${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
+  showToast(`${side === "sell" ? "Sale" : "Buy"} saved: ${qtyFmt.format(qty)} ${coin} · ${shortDate(dateStr)}`);
   changed();
   floatOldAverages(before);
   if (!prices[coin]) loadPrices();
 }
+
+// Buy or sell, for the form.
+function setSide(next) {
+  side = next === "sell" ? "sell" : "buy";
+  el.sideBuy.setAttribute("aria-pressed", String(side === "buy"));
+  el.sideSell.setAttribute("aria-pressed", String(side === "sell"));
+  el.previewLabel.textContent = side === "sell" ? "Total received" : "Total paid";
+  el.save.textContent = side === "sell" ? "Save sell" : "Save buy";
+  updatePreview();
+}
+el.sideBuy.addEventListener("click", () => setSide("buy"));
+el.sideSell.addEventListener("click", () => setSide("sell"));
 
 function removeTrade(id, btn) {
   if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "Tap again to delete"; return; }
@@ -1143,17 +1177,33 @@ async function loadPrices(extra = []) {
 }
 
 // ---- Rendering --------------------------------------------------------------
+// Works through the trades in order. Buys add coins and cost. A sell takes coins out at the average cost,
+// so the average entry does not change on a sell; the difference from the sale price is realized profit or loss.
 function summarize(list) {
   const by = {};
-  let total = 0;
-  for (const t of list) {
-    const cost = buyCost(t);
-    total += cost;
+  let total = 0, realized = 0;
+  const sales = {};
+  const ordered = [...list].sort((a, b) => (a.at || "").localeCompare(b.at || "") || (a.made || "").localeCompare(b.made || ""));
+  for (const t of ordered) {
     by[t.coin] ??= { qty: 0, cost: 0 };
-    by[t.coin].qty += t.qty;
-    by[t.coin].cost += cost;
+    const h = by[t.coin];
+    if (t.side === "sell") {
+      const avg = h.qty > 0 ? h.cost / h.qty : 0;
+      const costOut = Math.min(h.cost, avg * t.qty);
+      const pl = t.qty * t.price - (t.fee || 0) - costOut;
+      sales[t.id] = pl;
+      realized += pl;
+      h.qty -= t.qty;
+      h.cost -= costOut;
+      if (h.qty <= 1e-9) { h.qty = 0; h.cost = 0; }
+    } else {
+      total += buyCost(t);
+      h.qty += t.qty;
+      h.cost += buyCost(t);
+    }
   }
-  return { by, total };
+  for (const c of Object.keys(by)) if (by[c].qty === 0) delete by[c];
+  return { by, total, realized, sales };
 }
 
 function text(tag, cls, s) { const n = document.createElement(tag); if (cls) n.className = cls; n.textContent = s; return n; }
@@ -1182,16 +1232,19 @@ async function loadPortfolio(force) {
     const bars = [];
     for (let d = startDay; d <= todayDay; d += 86400) {
       const end = d + 86400;
-      let cost = 0;
-      for (const tr of trades) if ((Date.parse(tr.at) || 0) / 1000 < end) cost += buyCost(tr);
+      let cost = 0, sold = 0;
+      for (const tr of trades) {
+        if ((Date.parse(tr.at) || 0) / 1000 >= end) continue;
+        if (tr.side === "sell") sold += tr.qty * tr.price - (tr.fee || 0); else cost += buyCost(tr);
+      }
       let value = 0;
       for (const sym of coins) {
         if (closes[sym].has(d)) last[sym] = closes[sym].get(d);
         let qty = 0;
-        for (const tr of trades) if (tr.coin === sym && (Date.parse(tr.at) || 0) / 1000 < end) qty += tr.qty;
+        for (const tr of trades) if (tr.coin === sym && (Date.parse(tr.at) || 0) / 1000 < end) qty += tr.side === "sell" ? -tr.qty : tr.qty;
         if (qty > 0 && last[sym] !== undefined) value += qty * last[sym];
       }
-      bars.push({ t: d, value, cost, pl: value - cost });
+      bars.push({ t: d, value, cost, sold, pl: value + sold - cost });
     }
     portBars = bars; portKey = key; portAt = Date.now();
     drawPortfolio(bars);
@@ -1205,7 +1258,7 @@ function drawPortfolio(bars) {
   const { W, H } = chartSize(el.portBox, 260), L = 62, R = 8, T = 10, B = 40;
   const pw = W - L - R, ph = H - T - B;
   // One line: profit or loss at each moment, value minus what was paid. Zero means even.
-  const pls = bars.map((b) => b.value - b.cost);
+  const pls = bars.map((b) => b.pl);
   const hi0 = Math.max(0, ...pls), lo0 = Math.min(0, ...pls);
   const pad = (hi0 - lo0 || 1) * 0.08;
   const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
@@ -1239,14 +1292,14 @@ function drawPortfolio(bars) {
   });
   el.portBox.replaceChildren(svg);
   const cur = bars[bars.length - 1];
-  const pl = cur.value - cur.cost;
+  const pl = cur.pl;
   const pct = cur.cost > 0 ? (pl / cur.cost) * 100 : 0;
   el.portSum.textContent = `${pl >= 0 ? "+" : ""}${usd.format(pl)} (${pctFmt.format(pct)}%)`;
   el.portSum.className = "portSum " + (pl >= 0 ? "gain" : "danger");
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.15";
+const APP_VERSION = "0.8.16";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1277,8 +1330,11 @@ el.verBtn.addEventListener("click", async () => {
 });
 
 function render() {
-  el.buysSum.textContent = `Buys (${trades.length})`;
-  const { by, total } = summarize(trades);
+  const buyCount = trades.filter((t) => t.side !== "sell").length;
+  el.buysSum.textContent = `Buys (${buyCount})`;
+  const { by, total, realized, sales } = summarize(trades);
+  el.realizedUsd.textContent = signed(realized);
+  el.realizedUsd.className = realized >= 0 ? "pl-up" : "pl-down";
   el.totalUsd.textContent = usd.format(total);
   el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
   // The fourth tile: the market price of the coin in the most recent buy.
@@ -1302,7 +1358,6 @@ function render() {
   // Buy-to target for each coin held, at the bottom of the total invested card.
   // Amount needed to bring the average within 3% of the market price, for the latest coin.
   // Sells are not logged yet, so realized profit and loss stays at zero.
-  el.realizedUsd.textContent = usd.format(0);
   {
     const h = sym ? by[sym] : null;
     const P = sym ? prices[sym]?.price : 0;
@@ -1325,7 +1380,7 @@ function render() {
   // The newest buys fill the card. The rest open from "Show more".
   const shown = shownInCard();
   lastShown = shown;
-  sorted.forEach((t, i) => (i < shown ? el.trades : el.tradesMore).append(tradeRow(t)));
+  sorted.forEach((t, i) => (i < shown ? el.trades : el.tradesMore).append(tradeRow(t, sales)));
   const rest = Math.max(0, sorted.length - shown);
   el.moreBuys.hidden = rest === 0;
   el.moreSum.textContent = `Show ${rest} more`;
@@ -1345,15 +1400,23 @@ window.addEventListener("resize", () => {
   }, 150);
 });
 
-function tradeRow(t) {
+function tradeRow(t, sales = {}) {
   const li = document.createElement("li");
   li.className = "trade";
   const when = t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
     + (t.timed ? " · " + new Date(t.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "") : "";
   const left = document.createElement("div");
-  left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
-    text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
-  li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
+  if (t.side === "sell") {
+    // A sale shows the profit or loss on it, against the average cost of the coins it took out.
+    const pl = sales[t.id] ?? 0;
+    left.append(text("div", "what", `Sold ${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
+      text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
+    li.append(left, text("div", "cost " + (pl >= 0 ? "pl-up" : "pl-down"), signed(pl)));
+  } else {
+    left.append(text("div", "what", `${qtyFmt.format(t.qty)} ${t.coin} @ ${usdPaid.format(t.price)}`),
+      text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
+    li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
+  }
   const del = text("button", "del", "Delete");
   del.type = "button";
   del.addEventListener("click", () => removeTrade(t.id, del));
