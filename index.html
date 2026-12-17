@@ -478,7 +478,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.57</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.58</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1575,7 +1575,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.57";
+const APP_VERSION = "0.8.58";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2413,7 +2413,7 @@ async function loadNews(sym) {
   for (const p of parts.filter(Boolean).flat()) { const k = p.title.toLowerCase().trim(); if (!byTitle.has(k) || byTitle.get(k).ups < p.ups) byTitle.set(k, p); }
   const posts = [...byTitle.values()];
   if (!parts.some(Boolean)) { sig.news = null; sig.newsState = "failed"; sig.newsAt = Date.now() - 8 * 60000; }
-  else { ingestContext(posts); sig.news = scoreNews(posts); sig.newsState = "ok"; }
+  else { sig.newsKeys = new Set(posts.map((p) => p.title.toLowerCase().trim().slice(0, 120))); ingestContext(posts); sig.news = scoreNews(posts); sig.newsState = "ok"; }
   renderSignals();
 }
 async function loadFearGreed() {
@@ -2570,6 +2570,7 @@ const BASELINE = [
   ["2025-10-10", "A record crypto liquidation crash after a new China tariff threat", ["tariffs", "china", "hacks"], -3.5],
 ].map(([d, title, topics, w]) => ({ t: Date.parse(d + "T12:00:00Z"), title, topics, w, base: true }));
 
+let ctxVer = 0;
 let ctxData = (() => {
   try { const x = JSON.parse(localStorage.getItem(CTX_KEY) || "null"); if (x && Array.isArray(x.events)) return { events: x.events, started: x.started || Date.now(), lastAdded: x.lastAdded || 0 }; } catch (e) { /* start fresh */ }
   return { events: [], started: Date.now(), lastAdded: 0 };
@@ -2584,12 +2585,13 @@ function ingestContext(posts) {
     const k = p.title.toLowerCase().trim().slice(0, 120);
     if (have.has(k)) continue;
     have.add(k);
-    ctxData.events.push({ k, t: p.t || Date.now(), title: p.title.slice(0, 160), topics, w, reach: Math.log10(10 + (p.ups || 0)) / 3, sub: p.sub || "" });
+    ctxData.events.push({ k, t: p.t || Date.now(), title: p.title.slice(0, 160), topics, w, reach: Math.log10(10 + (p.ups || 0)) / 3 * (NEWS_GROUP_W[p.group] || 1), sub: p.sub || "" });
     added++;
   }
   const cutoff = Date.now() - 120 * 86400000;
   ctxData.events = ctxData.events.filter((e) => e.t > cutoff).sort((a, b) => b.t - a.t).slice(0, 1200);
   if (added) ctxData.lastAdded = Date.now();
+  ctxVer++;
   try { localStorage.setItem(CTX_KEY, JSON.stringify(ctxData)); } catch (e) { /* storage full or blocked */ }
   return added;
 }
@@ -2603,12 +2605,14 @@ function topicState(id) {
     if (age <= 24 * H) { if (e.w < 0) bear24++; else bull24++; }
     else if (age <= 120 * H) { if (e.w < 0) bearPrior++; else bullPrior++; }
   }
+  // Until 2 days of headlines are saved there is no usual pace to compare with, so nothing counts as a rise yet.
+  const known = now - ctxData.started > 48 * H;
   let state = "quiet";
-  if (bear24 >= 2 && bear24 > (bearPrior / 4) * 1.3) state = "escalating";
-  else if (bear24 >= 1 && bearPrior === 0 && bull24 === 0) state = "new";
+  if (known && bear24 >= 3 && bear24 > Math.max(1, bearPrior / 4) * 1.5) state = "escalating";
+  else if (known && bear24 >= 1 && bearPrior === 0 && bull24 === 0) state = "new";
   else if (bull24 >= 1 && bull24 >= bear24 && bearPrior + bear24 >= 2) state = "easing";
   else if (bear24 + bearPrior >= 3 && bull24 === 0) state = "lingering";
-  else if (bull24 >= 2 && bull24 > (bullPrior / 4) * 1.3) state = "building";
+  else if (known && bull24 >= 3 && bull24 > Math.max(1, bullPrior / 4) * 1.5) state = "building";
   else if (bull24 + bullPrior >= 3 && bear24 === 0) state = "lingering-up";
   const dir = state === "escalating" || state === "new" || state === "lingering" ? -1 : state === "quiet" ? 0 : 1;
   const past = BASELINE.filter((b) => b.topics.includes(id)).length;
@@ -2626,9 +2630,17 @@ function stateText(st) {
   })[st.state];
 }
 // How this coin moved in the 10 days after past events of this kind, from its daily history.
+const reactCache = new Map();
 function reaction(topicId, sign, sym) {
   const rows = sig.rawLong[sym]?.rows;
   if (!rows || rows.length < 400 || !sign) return null;
+  const ck = `${topicId}|${sign}|${sym}|${rows.length}`;
+  if (reactCache.has(ck)) return reactCache.get(ck);
+  const res = reactionCalc(topicId, sign, sym, rows);
+  reactCache.set(ck, res);
+  return res;
+}
+function reactionCalc(topicId, sign, sym, rows) {
   let a = sig.longAsc[sym];
   if (!a || a.len !== rows.length) a = sig.longAsc[sym] = { len: rows.length, asc: [...rows].sort((x, y) => x[0] - y[0]) };
   let n = 0, right = 0, sum = 0;
@@ -2660,12 +2672,17 @@ function contextMult(p, w) {
   }
   return best;
 }
+let ctxSumCache = null, ctxSumKey = "";
 function contextSummary() {
   const now = Date.now(), H = 3600000;
+  const key = ctxVer + "|" + Math.floor(now / 60000);
+  if (ctxSumCache && key === ctxSumKey) return ctxSumCache;
+  const onHot = sig.newsKeys || new Set();
   let sum = 0;
-  for (const e of ctxData.events) { const age = now - e.t; if (age > 6 * H && age <= 14 * 86400000) sum += e.w * e.reach * Math.pow(0.5, age / (36 * H)); }
+  for (const e of ctxData.events) { const age = now - e.t; if (!onHot.has(e.k) && age <= 14 * 86400000) sum += e.w * e.reach * Math.pow(0.5, age / (36 * H)); }
   const storylines = TOPICS.map((t) => ({ t, st: topicState(t.id) })).filter((x) => x.st.state !== "quiet").sort((a, b) => b.st.weight - a.st.weight);
-  return { bias: Math.tanh(sum / 14) * 0.5, storylines, escalating: storylines.filter((x) => x.st.state === "escalating") };
+  ctxSumKey = key;
+  return (ctxSumCache = { bias: Math.tanh(sum / 14) * 0.5, storylines, escalating: storylines.filter((x) => x.st.state === "escalating") });
 }
 let memShown = "";
 function renderMemory(sym, ctx) {
@@ -2788,7 +2805,7 @@ function updateSignalLog(sym, chart, btc, d, callLabel) {
     const st = topicState(t.id), prev = ts[t.id];
     if (prev === undefined) { ts[t.id] = st.state; dirty = true; }
     else if (settled("topic|" + t.id, st.state, prev)) {
-      addLog({ coin: null, dir: st.dir, text: st.state === "quiet" ? `${t.name}: the story has gone quiet.` : `${t.name}: ${stateText(st)}.`,
+      if (["escalating", "new", "easing"].includes(st.state) || (st.state === "quiet" && prev === "escalating")) addLog({ coin: null, dir: st.dir, text: st.state === "quiet" ? `${t.name}: the story has gone quiet.` : `${t.name}: ${stateText(st)}.`,
         effect: st.state === "quiet" ? "Headlines on this story go back to normal weight." : `Headlines on this story now count ${({ escalating: "more", new: "a little more", easing: "more when they're good news", lingering: "less, since it's old news", building: "more when they're good news", "lingering-up": "a little less" })[st.state]}.` });
       ts[t.id] = st.state; dirty = true;
     }
