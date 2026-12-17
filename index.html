@@ -180,7 +180,11 @@ details.backup > summary { text-align: center; }
 /* The backup section is a plain footer, not a card. */
 .pageFooter { display: grid; justify-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; text-align: center; }
 .verBtn { font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; padding: 4px 8px; cursor: pointer; }
-.footerBackup { width: 100%; max-width: 560px; }
+.footerBackup { width: 100%; max-width: 560px; position: relative; }
+.replayBtn { position: absolute; left: 0; top: 0; width: min(30%, 110px); height: 36px; opacity: 0; background: transparent; border: 0; padding: 0; cursor: pointer; z-index: 2; -webkit-tap-highlight-color: transparent; }
+.replayPop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; z-index: 60; padding: 16px; }
+.replayCard { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px; max-width: 420px; width: 100%; max-height: 80vh; overflow: auto; display: grid; gap: 14px; }
+.replayCard p { margin: 0; white-space: pre-line; font-size: 15px; line-height: 1.45; text-align: left; }
 
 /* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
 @media (min-width: 900px) {
@@ -463,6 +467,7 @@ details[open] summary { margin-bottom: 12px; }
   <p class="notice" id="notice" hidden></p>
   <footer class="pageFooter">
     <section class="footerBackup" aria-labelledby="backupHead">
+    <button type="button" id="replayBtn" class="replayBtn" aria-label="Run 3-year replay"></button>
     <details id="backupBox" class="backup">
       <summary id="backupHead">GitHub key</summary>
       <p class="fine">Every change is copied to a private file in your own GitHub repo. If you lose your phone data, use Restore to load it back. Only this phone holds the access token.</p>
@@ -482,7 +487,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.60</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.61</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1579,7 +1584,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.60";
+const APP_VERSION = "0.8.61";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2348,7 +2353,7 @@ const NEWS_GROUPS = {
   markets: ["stocks", "StockMarket", "investing", "economics", "Economy"],
   news: ["news", "worldnews", "politics"],
 };
-const sig = { candles: {}, raw: {}, rawLong: {}, longAsc: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
+const sig = { candles: {}, raw: {}, rawLong: {}, rawReplay: {}, longAsc: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
 
 // Reddit closed its free JSON feeds in 2026, so this tries them first and then the RSS feed:
 // straight from Reddit, then through two free relays. RSS has no upvote counts, so the
@@ -2907,6 +2912,82 @@ function renderMemory(sym, ctx) {
   el.sigMem.replaceChildren(...lines);
 }
 
+
+// ---- Replay: what the Advisor would have done over the last 3 years --------------------
+// Runs the same chart and Bitcoin readings, one day at a time, on the coin's real daily prices. There is no old news,
+// fear and greed or memory to replay, so those are left out. Each call is carried out at the next day's open.
+let replayBusy = false, replayText = "Starting…";
+function showReplay(msg) {
+  replayText = msg;
+  let o = document.getElementById("replayPop");
+  if (!o) {
+    o = document.createElement("div");
+    o.id = "replayPop"; o.className = "replayPop";
+    const card = document.createElement("div"), p = document.createElement("p"), b = document.createElement("button");
+    card.className = "replayCard"; b.type = "button"; b.className = "btn"; b.textContent = "Close";
+    b.addEventListener("click", () => o.remove());
+    o.addEventListener("click", (e) => { if (e.target === o) o.remove(); });
+    card.append(p, b); o.append(card); document.body.append(o);
+  }
+  o.querySelector("p").textContent = msg;
+}
+async function runReplay() {
+  if (replayBusy) { showReplay(replayText); return; }
+  const sym = chartSym;
+  if (!sym) { showReplay("Add a buy first, so the replay knows which coin to use."); return; }
+  replayBusy = true;
+  try {
+    showReplay(`Loading ${sym} price history…`);
+    const rawC = await sigDaily(sym, 1900, "rawReplay");
+    const rawB = sym !== "BTC" ? await sigDaily("BTC", 1900, "rawReplay").catch(() => null) : null;
+    const R = dailyRows(rawC, 0), B = rawB ? dailyRows(rawB, 0) : null, n = R.length;
+    const nowSec = Date.now() / 1000;
+    let s0 = R.findIndex((r) => r.t >= nowSec - 1095 * 86400);
+    if (s0 < 0) throw new Error("no recent prices");
+    s0 = Math.max(s0, 260);
+    if (n - s0 < 120) throw new Error(`only ${n} days of ${sym} prices are available`);
+    const fee = feeRate().rate;
+    const held = summarize(trades).by[sym];
+    const qty0 = held && held.qty > 0 ? held.qty : 1000 / R[s0].c;
+    const cash0 = Math.max(0, cashNow() ?? 0);
+    let qty = qty0, cost = qty0 * R[s0].c, cash = cash0, buys = 0, sells = 0, bj = 0;
+    let peakA = 0, peakH = 0, ddA = 0, ddH = 0;
+    for (let i = s0; i < n - 1; i++) {
+      const win = R.slice(Math.max(0, i - 729), i + 1);
+      const chart = readChart(sigSeries(win), sym);
+      let btc = null;
+      if (B) { while (bj + 1 < B.length && B[bj + 1].t <= R[i].t) bj++; if (B[bj].t <= R[i].t && bj >= 60) btc = btcRead(sigSeries(B.slice(Math.max(0, bj - 399), bj + 1))); }
+      const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty, cost, cash, fee, coin: sym });
+      const px = R[i + 1].o > 0 ? R[i + 1].o : R[i].c;
+      if (d.action === "sell" && qty > 0) { const q = qty * d.pct / 100, avg = cost / qty; cash += q * px * (1 - fee); cost -= avg * q; qty -= q; sells++; }
+      else if (d.action === "buy" && cash > 0) { const spend = cash * d.pct / 100; qty += spend * (1 - fee) / px; cost += spend; cash -= spend; buys++; }
+      const eA = qty * R[i + 1].c + cash, eH = qty0 * R[i + 1].c + cash0;
+      peakA = Math.max(peakA, eA); peakH = Math.max(peakH, eH);
+      ddA = Math.max(ddA, 1 - eA / peakA); ddH = Math.max(ddH, 1 - eH / peakH);
+      if ((i - s0) % 4 === 0) { showReplay(`Replaying ${sym}: day ${i - s0 + 1} of ${n - 1 - s0}…\nKeep the app open.`); await sleepMs(0); }
+    }
+    const last = R[n - 1], start = qty0 * R[s0].c + cash0, fin = qty * last.c + cash, hold = qty0 * last.c + cash0;
+    const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+    const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const diff = fin - hold;
+    showReplay([
+      `Replay of ${sym}, ${day(R[s0].t)} to ${day(last.t)} (${n - 1 - s0} days).`,
+      `Start: ${qtyRound.format(qty0)} ${sym} bought at ${fmtP(R[s0].c)}${cash0 > 0 ? ` plus ${usd.format(cash0)} cash` : ""}, worth ${usd.format(start)}.`,
+      ``,
+      `Following the Advisor: ${usd.format(fin)} (${pc(fin / start - 1)}).`,
+      `Just holding: ${usd.format(hold)} (${pc(hold / start - 1)}).`,
+      `${diff >= 0 ? "Advisor ahead by" : "Advisor behind by"} ${usd.format(Math.abs(diff))}.`,
+      ``,
+      `Worst drop from a high: Advisor ${(ddA * 100).toFixed(0)}%, holding ${(ddH * 100).toFixed(0)}%.`,
+      `The Advisor made ${buys} buys and ${sells} sells, with fees at ${(fee * 100).toFixed(2)}% each way.`,
+      ``,
+      `Chart and Bitcoin readings only. Past news, fear and greed and memory aren't included. Each call is carried out at the next day's open. A rough test, not proof.`,
+    ].join("\n"));
+  } catch (e) {
+    showReplay(`Couldn't run the replay: ${e.message || e}. Try again in a minute.`);
+  } finally { replayBusy = false; }
+}
+document.getElementById("replayBtn").addEventListener("click", runReplay);
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
