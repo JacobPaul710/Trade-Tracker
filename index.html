@@ -377,7 +377,7 @@ details[open] summary { margin-bottom: 12px; }
   <footer class="pageFooter">
     <section class="footerBackup" aria-labelledby="backupHead">
     <details id="backupBox" class="backup">
-      <summary id="backupHead">Automatic backup to GitHub</summary>
+      <summary id="backupHead">GitHub key</summary>
       <p class="fine">Every change is copied to a private file in your own GitHub repo. If you lose your phone data, use Restore to load it back. Only this phone holds the access token.</p>
       <div class="fields">
         <label>Repo (owner/name)
@@ -395,7 +395,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.33</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.34</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1452,7 +1452,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.33";
+const APP_VERSION = "0.8.34";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
