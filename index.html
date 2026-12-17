@@ -119,6 +119,7 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
 .chartBox svg { width: 100%; height: auto; display: block; }
 .chartBox text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chartBox text.ytick { font-size: 9px; }
 .heard { margin: 0; max-width: 100%; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); color: var(--ink); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; text-align: left; }
 label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
 input, textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface-2); border: 1px solid transparent; border-radius: 12px; padding: 12px 14px; width: 100%; min-width: 0; transition: border-color 0.15s, background 0.15s; }
@@ -285,7 +286,6 @@ details[open] summary { margin-bottom: 12px; }
     <h2 id="portHead">Portfolio value</h2>
     <p class="portSum" id="portSum"></p>
     <div class="chartBox" id="portBox"><p class="fine">Add a buy to see your profit and loss.</p></div>
-    <p class="fine" id="portKey">Solid line: what your coins are worth. Dashed line: what you paid.</p>
   </section>
 
   <section class="card" aria-labelledby="chartHead">
@@ -329,7 +329,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.8</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.9</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -361,7 +361,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), verBtn: $("verBtn"), verState: $("verState"), portKey: $("portKey"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
   totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
@@ -850,14 +850,14 @@ function axisLabels(candles, def, add, L, step, H) {
     const x = L + (i + 0.5) * step;
     if (x - lastX < 48) return;
     lastX = x;
-    const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const day = `${d.getMonth() + 1}/${d.getDate()}`;
     const t = add("text", { x, y: H - 22, "text-anchor": "middle" });
     if (intraday) {
       t.textContent = d.toLocaleTimeString("en-US", { hour: "numeric" });
       if (day !== lastDay) { const dd = add("text", { x, y: H - 6, "text-anchor": "middle" }); dd.textContent = day; }
     } else {
       t.setAttribute("y", H - 8);
-      t.textContent = def.label === "1M" ? d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) : day;
+      t.textContent = def.label === "1M" ? `${d.getMonth() + 1}/${d.getFullYear()}` : day;
     }
     lastDay = day;
   });
@@ -963,7 +963,7 @@ function drawCandles(allCandles, def) {
   const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
   for (const v of niceTicks(lo, hi, 12)) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
-    const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
+    const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "ytick" });
     t.textContent = chartPriceFmt.format(v);
   }
   candles.forEach((c, i) => {
@@ -1206,7 +1206,8 @@ function drawPortfolio(bars) {
     if (x - lastX < 56) return;
     lastX = x;
     const t = add("text", { x, y: H - 8, "text-anchor": "middle" });
-    t.textContent = new Date(b.t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    // Daily bars are stamped at UTC midnight, so the label is read in UTC to show the right day.
+    t.textContent = new Date(b.t * 1000).toLocaleDateString("en-US", { month: "numeric", day: "numeric", timeZone: "UTC" });
   });
   el.portBox.replaceChildren(svg);
   const cur = bars[bars.length - 1];
@@ -1217,7 +1218,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.8";
+const APP_VERSION = "0.8.9";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1280,12 +1281,14 @@ function render() {
   el.tradesMore.replaceChildren();
   const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""));
   if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
-  // The newest two show in the card. The rest open from "Show more".
-  sorted.forEach((t, i) => (i < 2 ? el.trades : el.tradesMore).append(tradeRow(t)));
-  const rest = Math.max(0, sorted.length - 2);
+  // The newest buys fill the card. The rest open from "Show more".
+  sorted.forEach((t, i) => (i < SHOWN_IN_CARD ? el.trades : el.tradesMore).append(tradeRow(t)));
+  const rest = Math.max(0, sorted.length - SHOWN_IN_CARD);
   el.moreBuys.hidden = rest === 0;
   el.moreSum.textContent = `Show ${rest} more`;
 }
+
+const SHOWN_IN_CARD = 12;
 
 function tradeRow(t) {
   const li = document.createElement("li");
