@@ -16,19 +16,19 @@
 /* Calm, dark-first layout. Mint accent, red and green only for loss and gain. Inter for text, IBM Plex Mono for figures. */
 :root {
   --bg: #F4F5F7; --surface: #FFFFFF; --surface-2: #F0F2F5; --ink: #0E1116; --muted: #697282;
-  --line: #E4E7EC; --accent: #94EE07; --accent-ink: #14200A; --accent-soft: #F1FADB;
+  --line: #E4E7EC; --accent: #6DD303; --accent-ink: #14200A; --accent-soft: #F1FADB;
   --danger: #B42318; --gain: #067647; --live: #D9572F; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #090B0E; --surface: #12151A; --surface-2: #1A1E25; --ink: #F1F3F6; --muted: #8A93A2;
-    --line: #22272F; --accent: #94EE07; --accent-ink: #0B1400; --accent-soft: #1E2A08;
+    --line: #22272F; --accent: #6DD303; --accent-ink: #0B1400; --accent-soft: #1E2A08;
     --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #090B0E; --surface: #12151A; --surface-2: #1A1E25; --ink: #F1F3F6; --muted: #8A93A2;
-  --line: #22272F; --accent: #94EE07; --accent-ink: #0B1400; --accent-soft: #1E2A08;
+  --line: #22272F; --accent: #6DD303; --accent-ink: #0B1400; --accent-soft: #1E2A08;
   --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -260,7 +260,9 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
+      <div class="metric"><span class="label">Unrealized P/L</span><strong id="unrealUsd">$0.00</strong></div>
       <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
+      <div class="metric"><span class="label" id="beLabel">Break-even price</span><strong id="breakEven">Waiting…</strong></div>
       <div class="metric"><span class="label">Buy to match</span><strong id="neededAmt">Waiting…</strong></div>
     </div>
     <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><svg class="cbLogo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0052FF"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="#FFFFFF"/></svg><span id="priceNoteText"></span></p>
@@ -382,7 +384,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.18</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.19</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -413,12 +415,13 @@ const usdSix = new Intl.NumberFormat("en-US", { style: "currency", currency: "US
 const usdPaid = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 10 });
 const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
+const pctText = (n) => (n >= 0 ? "+" : "−") + Math.abs(n * 100).toFixed(1) + "%";
 const $ = (id) => document.getElementById(id);
 const el = {
   mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), sideBuy: $("sideBuy"), sideSell: $("sideSell"), previewLabel: $("previewLabel"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
-  totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
+  totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"), unrealUsd: $("unrealUsd"), beLabel: $("beLabel"), breakEven: $("breakEven"),
   marketUsd: $("marketUsd"), priceNote: $("priceNote"), priceNoteText: $("priceNoteText"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
@@ -1299,7 +1302,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.18";
+const APP_VERSION = "0.8.19";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1333,7 +1336,8 @@ function render() {
   const buyCount = trades.filter((t) => t.side !== "sell").length;
   el.buysSum.textContent = `Buys (${buyCount})`;
   const { by, total, realized, sales } = summarize(trades);
-  el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
+  // Realized P/L, with its percent of everything paid in.
+  el.realizedUsd.textContent = realized === 0 ? usd.format(0) : `${signed(realized)} (${pctText(realized / total)})`;
   el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
   el.totalUsd.textContent = usd.format(total);
   el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
@@ -1355,6 +1359,19 @@ function render() {
     el.marketUsd.textContent = trades.length ? "Waiting…" : "$0.00";
   }
 
+  // Unrealized P/L: market value minus cost, for the coins with a price, with its percent of that cost.
+  {
+    const unreal = marketValue - costWithPrice;
+    if (!priced) {
+      el.unrealUsd.textContent = trades.length ? "Waiting…" : "$0.00";
+      el.unrealUsd.className = "";
+    } else {
+      const pctPart = costWithPrice > 0 ? ` (${pctText(unreal / costWithPrice)})` : "";
+      el.unrealUsd.textContent = unreal === 0 ? usd.format(0) : `${signed(unreal)}${pctPart}`;
+      el.unrealUsd.className = unreal > 0 ? "pl-up" : unreal < 0 ? "pl-down" : "";
+    }
+  }
+
   // Buy-to target for each coin held, at the bottom of the total invested card.
   // Amount needed to bring the average within 3% of the market price, for the latest coin.
   // Sells are not logged yet, so realized profit and loss stays at zero.
@@ -1372,6 +1389,13 @@ function render() {
   const avgRow = sym && by[sym] ? by[sym] : null;
   el.avgLabel.textContent = sym ? `Average entry · ${sym}` : "Average entry";
   el.avgPrice.textContent = avgRow ? usdSix.format(avgRow.cost / avgRow.qty) : "—";
+
+  // Break-even price for the latest coin: the price at which the coins still held, plus what was realized, come out even.
+  {
+    const realSym = sym ? trades.filter((t) => t.coin === sym && t.side === "sell").reduce((s, t) => s + (sales[t.id] || 0), 0) : 0;
+    el.beLabel.textContent = sym ? `Break-even price · ${sym}` : "Break-even price";
+    el.breakEven.textContent = avgRow && avgRow.qty > 0 ? usdSix.format((avgRow.cost - realSym) / avgRow.qty) : "—";
+  }
 
   el.trades.replaceChildren();
   el.tradesMore.replaceChildren();
