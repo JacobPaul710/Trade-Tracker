@@ -123,7 +123,8 @@ section[aria-labelledby="totalsHead"] > div:first-child, section[aria-labelledby
 .portSum.gain { color: var(--gain); }
 .portSum.danger { color: var(--danger); }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
-.priceNote { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.priceNote { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; font: inherit; color: inherit; background: none; border: 0; padding: 4px 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.priceNote:active { opacity: 0.6; }
 .cbLogo { color: var(--coinbase); font-weight: 700; font-size: 15px; line-height: 1; flex: 0 0 auto; }
 #mktPrice { color: var(--coinbase); }
 .chartTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -337,7 +338,7 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Unrealized P/L</span><strong id="unrealUsd">$0.00</strong></div>
       <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
     </div>
-    <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><span class="cbLogo" aria-hidden="true">C</span><span id="priceNoteText"></span></p>
+    <button type="button" class="fine priceNote" id="priceNote" aria-live="polite" aria-label="Refresh prices"><span class="cbLogo" aria-hidden="true">C</span><span id="priceNoteText"></span></button>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -487,7 +488,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.62</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.63</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1393,6 +1394,7 @@ async function fetchGecko(ids) {
   return r.json();
 }
 
+el.priceNote.addEventListener("click", () => { el.priceNoteText.textContent = "Updating prices…"; loadPrices(); });
 async function loadPrices(extra = []) {
   const held = [...new Set([...trades.map((t) => t.coin), ...extra])];
   if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNoteText.textContent = priceNote; render(); return; }
@@ -1584,7 +1586,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.62";
+const APP_VERSION = "0.8.63";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
