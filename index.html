@@ -399,7 +399,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.44</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.45</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1494,7 +1494,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.44";
+const APP_VERSION = "0.8.45";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1553,7 +1553,7 @@ function render() {
   el.buysSum.textContent = `Buys (${buyCount})`;
   const { by, total, realized, sales } = summarize(trades);
   // Realized P/L, with its percent of everything paid in.
-  el.realizedUsd.textContent = realized === 0 ? usd.format(0) : `${signed(realized)} (${pctText(realized / total)})`;
+  el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
   el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
   el.totalUsd.textContent = usd.format(total);
   el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
@@ -1582,8 +1582,7 @@ function render() {
       el.unrealUsd.textContent = trades.length ? "Waiting…" : "$0.00";
       el.unrealUsd.className = "";
     } else {
-      const pctPart = costWithPrice > 0 ? ` (${pctText(unreal / costWithPrice)})` : "";
-      el.unrealUsd.textContent = unreal === 0 ? usd.format(0) : `${signed(unreal)}${pctPart}`;
+      el.unrealUsd.textContent = unreal === 0 ? usd.format(0) : signed(unreal);
       el.unrealUsd.className = unreal > 0 ? "pl-up" : unreal < 0 ? "pl-down" : "";
     }
   }
