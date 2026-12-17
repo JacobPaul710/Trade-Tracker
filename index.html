@@ -399,7 +399,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.43</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.44</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1432,7 +1432,24 @@ async function loadPortfolio(force) {
   }
 }
 
+// Profit or loss right now, with the same live prices the tiles use. Null until every coin held has a price.
+function livePL() {
+  const by = summarize(trades).by;
+  let value = 0;
+  for (const sym of Object.keys(by)) {
+    if (by[sym].qty <= 1e-12) continue;
+    if (!prices[sym]) return null;
+    value += by[sym].qty * prices[sym].price;
+  }
+  let cost = 0, sold = 0;
+  for (const t of trades) { if (t.side === "sell") sold += t.qty * t.price - (t.fee || 0); else cost += buyCost(t); }
+  return value + sold - cost;
+}
+
 function drawPortfolio(bars) {
+  // The last point uses live prices, so it matches the Unrealized P/L tile instead of a daily candle that can be older.
+  const live = livePL();
+  if (live !== null && bars.length) bars = [...bars.slice(0, -1), { ...bars[bars.length - 1], pl: live }];
   const { W, H } = chartSize(el.portBox, 260), L = 62, R = 8, T = 10, B = 40;
   const pw = W - L - R, ph = H - T - B;
   // One line: profit or loss at each moment, value minus what was paid. Zero means even.
@@ -1477,7 +1494,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.43";
+const APP_VERSION = "0.8.44";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
