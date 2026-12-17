@@ -465,7 +465,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.53</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.54</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1562,7 +1562,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.53";
+const APP_VERSION = "0.8.54";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2326,26 +2326,68 @@ const NEWS_GROUPS = {
 };
 const sig = { candles: {}, raw: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
 
-async function redditHot(subs, group) {
+// Reddit closed its free JSON feeds in 2026, so this tries them first and then the RSS feed:
+// straight from Reddit, then through two free relays. RSS has no upvote counts, so the
+// position on the hot list stands in for how many people saw a post.
+const NEWS_ROUTES = [
+  { label: "reddit", wrap: (u) => u },
+  { label: "relay 1", wrap: (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}` },
+  { label: "relay 2", wrap: (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
+];
+async function fetchText(url, label, errs) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) { errs.add(`${label} ${r.status}`); return null; }
+    return await r.text();
+  } catch (e) { errs.add(`${label} blocked`); return null; }
+  finally { clearTimeout(t); }
+}
+function parseRedditFeed(xml, group) {
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  const now = Date.now();
+  const out = [];
+  [...doc.querySelectorAll("entry")].forEach((e, rank) => {
+    const title = (e.querySelector("title")?.textContent || "").trim();
+    const when = Date.parse(e.querySelector("updated")?.textContent || "");
+    if (!title || (Number.isFinite(when) && now - when > 3 * 86400000)) return;
+    const link = e.querySelector("link")?.getAttribute("href") || "";
+    const sub = e.querySelector("category")?.getAttribute("term") || "";
+    out.push({ title, ups: Math.round(8000 / (1 + rank * 0.4)), est: true, rank, url: link, sub, group });
+  });
+  return out;
+}
+async function redditHot(subs, group, errs) {
   const list = subs.join("+");
-  const urls = [`https://www.reddit.com/r/${list}/hot.json?limit=40&raw_json=1`, `https://api.reddit.com/r/${list}/hot?limit=40&raw_json=1`];
-  for (const url of urls) {
+  const jsonUrl = `https://www.reddit.com/r/${list}/hot.json?limit=40&raw_json=1`;
+  const jt = await fetchText(jsonUrl, "reddit json", errs);
+  if (jt) {
     try {
-      const r = await fetch(url);
-      if (!r.ok) continue;
-      const j = await r.json();
       const now = Date.now() / 1000;
-      return (j?.data?.children || []).map((c) => c.data).filter((d) => d && !d.stickied && now - d.created_utc < 3 * 86400)
+      const posts = (JSON.parse(jt)?.data?.children || []).map((c) => c.data).filter((d) => d && !d.stickied && now - d.created_utc < 3 * 86400)
         .map((d) => ({ title: String(d.title || ""), ups: d.ups || 0, url: "https://www.reddit.com" + d.permalink, sub: d.subreddit, group }));
-    } catch (e) { /* try the next address */ }
+      if (posts.length) { sig.newsVia = "Reddit"; return posts; }
+    } catch (e) { /* not JSON */ }
+  }
+  const rssUrl = `https://www.reddit.com/r/${list}/hot/.rss?limit=40`;
+  const start = sig.route || 0;
+  for (let k = 0; k < NEWS_ROUTES.length; k++) {
+    const i = (start + k) % NEWS_ROUTES.length, route = NEWS_ROUTES[i];
+    const xml = await fetchText(route.wrap(rssUrl), route.label, errs);
+    if (!xml) continue;
+    const posts = parseRedditFeed(xml, group);
+    if (posts.length) { sig.route = i; sig.newsVia = i === 0 ? "Reddit" : "a relay"; return posts; }
+    errs.add(`${route.label} gave no feed`);
   }
   return null;
 }
 async function loadNews(sym) {
   sig.newsAt = Date.now();
-  const jobs = Object.entries(NEWS_GROUPS).map(([g, subs]) => redditHot(subs, g));
-  if (COIN_SUBS[sym] && sym !== "BTC") jobs.push(redditHot([COIN_SUBS[sym]], "coin"));
+  const errs = new Set();
+  const jobs = Object.entries(NEWS_GROUPS).map(([g, subs]) => redditHot(subs, g, errs));
+  if (COIN_SUBS[sym] && sym !== "BTC") jobs.push(redditHot([COIN_SUBS[sym]], "coin", errs));
   const parts = await Promise.all(jobs);
+  sig.newsErr = [...errs].slice(0, 4).join(", ");
   // The same story is often posted in several communities: count it once, with its biggest audience.
   const byTitle = new Map();
   for (const p of parts.filter(Boolean).flat()) { const k = p.title.toLowerCase().trim(); if (!byTitle.has(k) || byTitle.get(k).ups < p.ups) byTitle.set(k, p); }
@@ -2513,10 +2555,11 @@ function renderSignals() {
   items.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   el.sigList.replaceChildren(...items.map((x) => sigItem(x.dir, x.t, x.stat)), sigItem(0, chart.context), ...chart.watches.slice(1, 4).map((w) => sigItem(0, "Watch: " + w + ".")));
 
-  el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `r/${p.sub} · ${p.ups.toLocaleString()} upvotes`, p.url)));
+  el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `${p.sub ? "r/" + p.sub + " · " : ""}${p.est ? "#" + (p.rank + 1) + " on hot" : p.ups.toLocaleString() + " upvotes"}`, p.url)));
   el.sigNewsHead.hidden = !(sig.news?.top || []).length;
-  const newsNote = sig.newsState === "ok" ? "Headlines come from Reddit and are checked every 10 minutes."
-    : sig.newsState === "failed" ? "Couldn't reach Reddit, so news isn't counted right now." : "Checking Reddit headlines…";
+  const estNote = (sig.news?.top || []).some((p) => p.est) ? " Reddit's feed has no upvote counts, so hot-list position stands in." : "";
+  const newsNote = sig.newsState === "ok" ? `Headlines come from ${sig.newsVia === "a relay" ? "Reddit, through a relay," : "Reddit"} and are checked every 10 minutes.${estNote}`
+    : sig.newsState === "failed" ? `Couldn't reach Reddit${sig.newsErr ? " (" + sig.newsErr + ")" : ""}, so news isn't counted right now.` : "Checking Reddit headlines…";
   el.sigNote.textContent = `Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
   done();
 }
