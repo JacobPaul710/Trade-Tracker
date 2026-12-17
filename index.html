@@ -16,20 +16,19 @@
 /* Calm, dark-first layout. Mint accent, red and green only for loss and gain. Inter for text, IBM Plex Mono for figures. */
 :root {
   --bg: #F4F5F7; --surface: #FFFFFF; --surface-2: #F0F2F5; --ink: #0E1116; --muted: #697282;
-  --line: #E4E7EC; --accent: #95D818; --accent-ink: #14200A; --accent-soft: #F1FADB;
-  /* Saved cyan theme, to switch back: light --accent #0F766E, --accent-ink #FFFFFF, --accent-soft #DDF3EF; dark --accent #5EEAD4, --accent-ink #04211C, --accent-soft #113330. */
+  --line: #E4E7EC; --accent: #94EE07; --accent-ink: #14200A; --accent-soft: #F1FADB;
   --danger: #B42318; --gain: #067647; --live: #D9572F; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #090B0E; --surface: #12151A; --surface-2: #1A1E25; --ink: #F1F3F6; --muted: #8A93A2;
-    --line: #22272F; --accent: #C0FD16; --accent-ink: #0B1400; --accent-soft: #1E2A08;
+    --line: #22272F; --accent: #94EE07; --accent-ink: #0B1400; --accent-soft: #1E2A08;
     --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #090B0E; --surface: #12151A; --surface-2: #1A1E25; --ink: #F1F3F6; --muted: #8A93A2;
-  --line: #22272F; --accent: #C0FD16; --accent-ink: #0B1400; --accent-soft: #1E2A08;
+  --line: #22272F; --accent: #94EE07; --accent-ink: #0B1400; --accent-soft: #1E2A08;
   --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -383,7 +382,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.17</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.18</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1300,7 +1299,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.17";
+const APP_VERSION = "0.8.18";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
