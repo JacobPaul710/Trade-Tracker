@@ -388,7 +388,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.30</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.31</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1442,7 +1442,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.30";
+const APP_VERSION = "0.8.31";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1639,7 +1639,8 @@ function ghHeaders(token) {
 }
 
 async function ghGetFile(repo, token) {
-  const r = await fetch(`https://api.github.com/repos/${repo}/contents/${BACKUP_PATH}`, { headers: ghHeaders(token) });
+  // GitHub lets copies sit in caches for up to a minute, so ask for a fresh one every time.
+  const r = await fetch(`https://api.github.com/repos/${repo}/contents/${BACKUP_PATH}?_=${Date.now()}`, { headers: ghHeaders(token), cache: "no-store" });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error("GitHub " + r.status);
   return r.json();
