@@ -256,8 +256,9 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
+      <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
+      <div class="metric"><span class="label">Amount needed to match average</span><strong id="neededAmt">Waiting…</strong></div>
     </div>
-    <div class="targets" id="targets"></div>
     <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
   </section>
 
@@ -373,7 +374,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.14</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.15</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -406,11 +407,11 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
   totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
-  marketUsd: $("marketUsd"), priceNote: $("priceNote"), targets: $("targets"),
+  marketUsd: $("marketUsd"), priceNote: $("priceNote"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
@@ -650,27 +651,6 @@ function avgEntry(sym) {
   return qty > 0 ? cost / qty : null;
 }
 
-function buyToLine(sym, h) {
-  const line = text("div", "buyto", "");
-  const P = prices[sym]?.price;
-  if (!(P > 0)) { line.textContent = "Waiting for the market price."; return line; }
-  const A = h.cost / h.qty;
-  if (A <= P) { line.textContent = "Average is below market price, so buying more would raise it."; return line; }
-  const T = P * (1 + NEAR_MARKET);
-  if (A <= T) { line.textContent = "Average is already within 3% of market price."; return line; }
-  const x = h.qty * (A - T) / (T - P);
-  // Target average price: the amount to buy on the left, the price to buy it at on the right.
-  line.textContent = "";
-  line.append(text("small", "", "TARGET AVERAGE PRICE"));
-  const row = document.createElement("div");
-  row.className = "buyto-row";
-  // The amount on the left, with its dollar value in parentheses right beneath it.
-  const amt = document.createElement("div");
-  amt.append(text("span", "", `${qtyRound.format(x)} ${sym}`), text("small", "", `(${usd.format(x * P)})`));
-  row.append(amt, text("span", "", usdAvg.format(P)));
-  line.append(row);
-  return line;
-}
 
 // The average price per coin for every coin held, as it is right now.
 function averages() {
@@ -1266,7 +1246,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.14";
+const APP_VERSION = "0.8.15";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1320,7 +1300,20 @@ function render() {
   }
 
   // Buy-to target for each coin held, at the bottom of the total invested card.
-  el.targets.replaceChildren(...Object.keys(by).sort().map((c) => buyToLine(c, by[c])));
+  // Amount needed to bring the average within 3% of the market price, for the latest coin.
+  // Sells are not logged yet, so realized profit and loss stays at zero.
+  el.realizedUsd.textContent = usd.format(0);
+  {
+    const h = sym ? by[sym] : null;
+    const P = sym ? prices[sym]?.price : 0;
+    if (!h) el.neededAmt.textContent = "—";
+    else if (!(P > 0)) el.neededAmt.textContent = "Waiting…";
+    else {
+      const A = h.cost / h.qty;
+      const T = P * (1 + NEAR_MARKET);
+      el.neededAmt.textContent = A <= T ? "—" : `${qtyRound.format(h.qty * (A - T) / (T - P))} ${sym}`;
+    }
+  }
   const avgRow = sym && by[sym] ? by[sym] : null;
   el.avgLabel.textContent = sym ? `Average entry · ${sym}` : "Average entry";
   el.avgPrice.textContent = avgRow ? usdSix.format(avgRow.cost / avgRow.qty) : "—";
