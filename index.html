@@ -226,6 +226,8 @@ details.backup > summary { text-align: center; }
 .sigTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 #sigCoin { margin-left: 6px; }
 .sigMood { font-size: 12px; color: var(--muted); text-align: right; }
+.sigMood .up { color: var(--gain); }
+.sigMood .down { color: var(--danger); }
 .sigCall { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; text-align: center; }
 .sigCall.buy { color: var(--gain); }
 .sigCall.sell { color: var(--danger); }
@@ -235,7 +237,7 @@ details.backup > summary { text-align: center; }
 .sigLine { display: block; }
 .sigZones { font-size: 12px; margin-top: 2px; }
 .sigZone { white-space: nowrap; }
-.sigWatch { margin: 0; font-size: 13px; text-align: center; color: var(--ink); background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
+.sigWatch { margin: 0; font-size: 13px; text-align: center; color: var(--muted); background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
 .cashRow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .cashRow input { width: 130px; font: inherit; font-family: "IBM Plex Mono", monospace; font-size: 14px; color: var(--ink); text-align: right; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
 .sigWhy > summary { text-align: center; color: var(--accent); font-size: 14px; }
@@ -318,12 +320,12 @@ details[open] summary { margin-bottom: 12px; }
       <span class="big" id="totalUsd">$0.00</span>
     </div>
     <div class="metrics">
-      <div class="metric"><span class="label">Total coins held</span><strong id="coinsHeld">0</strong></div>
+      <div class="metric"><span class="label">Total XLM held</span><strong id="coinsHeld">0</strong></div>
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
       <div class="metric"><span class="label" id="beLabel">Break-even price</span><strong id="breakEven">Waiting…</strong></div>
-      <div class="metric"><span class="label">Buy to match</span><strong id="neededAmt">Waiting…</strong></div>
+      <div class="metric"><span class="label">Buy to match current</span><strong id="neededAmt">Waiting…</strong></div>
       <div class="metric"><span class="label">Unrealized P/L</span><strong id="unrealUsd">$0.00</strong></div>
       <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
     </div>
@@ -392,7 +394,7 @@ details[open] summary { margin-bottom: 12px; }
   <section class="card" aria-labelledby="histHead">
     <div class="sig" id="sig">
       <div class="sigTop">
-        <h2 id="sigHead">Signal<span id="sigCoin"></span></h2>
+        <h2 id="sigHead">Advisor<span id="sigCoin"></span></h2>
         <span class="sigMood" id="sigMood"></span>
       </div>
       <p class="sigCall" id="sigCall">Reading the chart…</p>
@@ -402,11 +404,15 @@ details[open] summary { margin-bottom: 12px; }
         <input id="cash" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="$0.00">
       </label>
       <details class="sigWhy" id="sigWhyBox">
-        <summary>Why</summary>
+        <summary>Reasoning</summary>
         <ul class="sigList" id="sigList"></ul>
         <h3 class="sigH3" id="sigNewsHead" hidden>Headlines behind the news read</h3>
         <ul class="sigList" id="sigNews"></ul>
         <p class="fine" id="sigNote"></p>
+        <details class="sigLogBox" id="sigMemBox">
+          <summary id="sigMemSum">Memory</summary>
+          <ul class="sigList" id="sigMem"></ul>
+        </details>
         <details class="sigLogBox" id="sigLogBox">
           <summary id="sigLogSum">Log</summary>
           <ul class="sigList" id="sigLog"></ul>
@@ -472,7 +478,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.55</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.57</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -516,7 +522,7 @@ const el = {
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
   bkForget: $("bkForget"), bkState: $("bkState"),
   sigCoin: $("sigCoin"), sigMood: $("sigMood"), sigCall: $("sigCall"), sigSub: $("sigSub"), sigWatch: $("sigWatch"), cash: $("cash"),
-  sigList: $("sigList"), sigNews: $("sigNews"), sigNewsHead: $("sigNewsHead"), sigNote: $("sigNote"), sigLog: $("sigLog"), sigLogSum: $("sigLogSum"), sigWhyBox: $("sigWhyBox"), buysBox: $("buysBox")
+  sigList: $("sigList"), sigNews: $("sigNews"), sigNewsHead: $("sigNewsHead"), sigNote: $("sigNote"), sigLog: $("sigLog"), sigLogSum: $("sigLogSum"), sigMem: $("sigMem"), sigMemSum: $("sigMemSum"), sigWhyBox: $("sigWhyBox"), buysBox: $("buysBox")
 };
 
 let trades = [];   // { id, coin, qty, price, at, side: "sell" for sales, otherwise a buy }
@@ -1569,7 +1575,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.55";
+const APP_VERSION = "0.8.57";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2236,10 +2242,11 @@ function scoreNews(posts) {
     const { w, kinds } = scoreHeadline(p.title);
     if (!w) continue;
     const reach = Math.log10(10 + (p.ups || 0)) / 3;
-    const contrib = w * reach * (NEWS_GROUP_W[p.group] || 1);
+    const cm = contextMult(p, w);
+    const contrib = w * reach * (NEWS_GROUP_W[p.group] || 1) * cm.m;
     raw += contrib;
     if (kinds.has("econ")) econRaw += contrib;
-    const item = { ...p, w, contrib, kinds: [...kinds] };
+    const item = { ...p, w, contrib, kinds: [...kinds], ctxNote: cm.note };
     scored.push(item);
     if (w <= -3 && (p.ups || 0) >= (p.group === "news" ? 5000 : 500) && (!major || contrib < major.contrib)) major = item;
   }
@@ -2250,8 +2257,8 @@ function scoreNews(posts) {
 
 // Puts it all together: one call (sell some, hold, or buy some) with sizes, a stop and a target.
 function decide(o) {
-  // o: { chart, btc, fng, news, qty, cost, cash, fee, coin }
-  const { chart, btc, fng, news, qty, cost, cash, fee, coin } = o;
+  // o: { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin }
+  const { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin } = o;
   let tech = 0, bull = 0, bear = 0;
   for (const r of chart.reads) {
     const v = r.dir * r.str * r.w;
@@ -2275,6 +2282,11 @@ function decide(o) {
     raw += newsTerm;
     if (newsTerm > 0.15) bull++; else if (newsTerm < -0.15) bear++;
   }
+  // The last two weeks of news in memory, including stories no longer on the hot list.
+  if (ctx) {
+    raw += ctx.bias;
+    if (ctx.bias > 0.1) bull++; else if (ctx.bias < -0.1) bear++;
+  }
   const S = Math.tanh(raw / 2.5);
   const price = chart.price, atr = chart.atr;
   const avg = qty > 0 ? cost / qty : 0;
@@ -2291,6 +2303,7 @@ function decide(o) {
   if (inProfit && chart.rsi > 70) { sellScore += 0.2; sellWhy.push("price is overbought while you're in profit"); }
   if (inProfit && res && res - price <= atr) { sellScore += 0.15; sellWhy.push("price is at resistance while you're in profit"); }
   if (inProfit && news?.major) { sellScore = Math.max(sellScore + 0.35, 0.65); sellWhy.push("major bad news while you're in profit"); }
+  if (inProfit && ctx?.escalating.length) { sellScore += 0.15; sellWhy.push(`the ${ctx.escalating[0].t.name} story is escalating`); }
   if (!inProfit) sellScore -= 0.15; // Selling at a loss needs a stronger reason.
   const buyStretched = chart.sma20 && price - chart.sma20 > 2 * atr;
 
@@ -2331,7 +2344,7 @@ const NEWS_GROUPS = {
   markets: ["stocks", "StockMarket", "investing", "economics", "Economy"],
   news: ["news", "worldnews", "politics"],
 };
-const sig = { candles: {}, raw: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
+const sig = { candles: {}, raw: {}, rawLong: {}, longAsc: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
 
 // Reddit closed its free JSON feeds in 2026, so this tries them first and then the RSS feed:
 // straight from Reddit, then through two free relays. RSS has no upvote counts, so the
@@ -2360,7 +2373,7 @@ function parseRedditFeed(xml, group) {
     if (!title || (Number.isFinite(when) && now - when > 3 * 86400000)) return;
     const link = e.querySelector("link")?.getAttribute("href") || "";
     const sub = e.querySelector("category")?.getAttribute("term") || "";
-    out.push({ title, ups: Math.round(8000 / (1 + rank * 0.4)), est: true, rank, url: link, sub, group });
+    out.push({ title, ups: Math.round(8000 / (1 + rank * 0.4)), est: true, rank, url: link, sub, group, t: Number.isFinite(when) ? when : Date.now() });
   });
   return out;
 }
@@ -2372,7 +2385,7 @@ async function redditHot(subs, group, errs) {
     try {
       const now = Date.now() / 1000;
       const posts = (JSON.parse(jt)?.data?.children || []).map((c) => c.data).filter((d) => d && !d.stickied && now - d.created_utc < 3 * 86400)
-        .map((d) => ({ title: String(d.title || ""), ups: d.ups || 0, url: "https://www.reddit.com" + d.permalink, sub: d.subreddit, group }));
+        .map((d) => ({ title: String(d.title || ""), ups: d.ups || 0, url: "https://www.reddit.com" + d.permalink, sub: d.subreddit, group, t: (d.created_utc || 0) * 1000 }));
       if (posts.length) { sig.newsVia = "Reddit"; return posts; }
     } catch (e) { /* not JSON */ }
   }
@@ -2400,7 +2413,7 @@ async function loadNews(sym) {
   for (const p of parts.filter(Boolean).flat()) { const k = p.title.toLowerCase().trim(); if (!byTitle.has(k) || byTitle.get(k).ups < p.ups) byTitle.set(k, p); }
   const posts = [...byTitle.values()];
   if (!parts.some(Boolean)) { sig.news = null; sig.newsState = "failed"; sig.newsAt = Date.now() - 8 * 60000; }
-  else { sig.news = scoreNews(posts); sig.newsState = "ok"; }
+  else { ingestContext(posts); sig.news = scoreNews(posts); sig.newsState = "ok"; }
   renderSignals();
 }
 async function loadFearGreed() {
@@ -2414,8 +2427,9 @@ async function loadFearGreed() {
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 // Daily candles, one page at a time with retries, so a busy moment at Coinbase can't leave the card empty.
 // Once loaded, later checks only fetch the newest few days.
-async function sigDaily(sym, days) {
-  const have = sig.raw[sym];
+async function sigDaily(sym, days, bucket = "raw") {
+  const store = sig[bucket];
+  const have = store[sym];
   const page = async (from, to) => {
     for (let a = 0; a < 4; a++) {
       try { return await coinbaseCandles(sym, 86400, from, to); } catch (e) { await sleepMs(600 * (a + 1)); }
@@ -2439,7 +2453,7 @@ async function sigDaily(sym, days) {
     await sleepMs(300);
   }
   if (!rows.length) throw new Error("no daily candles");
-  sig.raw[sym] = { rows, partial };
+  store[sym] = { rows, partial };
   return rows;
 }
 let sigRetry = 0;
@@ -2456,6 +2470,16 @@ async function loadSignalData(force) {
   } finally { sig.loading = false; }
   renderSignals();
   if (Date.now() - sig.newsAt > 50 * 1000) loadNews(sym);
+  loadLongHistory(sym);
+}
+// Four years of daily candles, so the memory can check how this coin moved after past events.
+let longBusy = false, longAt = 0;
+async function loadLongHistory(sym) {
+  if (longBusy || !sym || (sig.rawLong[sym] && !sig.rawLong[sym].partial && Date.now() - longAt < 3600000)) return;
+  longBusy = true;
+  try { await sigDaily(sym, 1500, "rawLong"); longAt = Date.now(); } catch (e) { /* the memory works without it */ }
+  longBusy = false;
+  renderSignals();
 }
 
 function dailyRows(raw, live) {
@@ -2489,6 +2513,183 @@ function setSig(call, cls, sub) {
 }
 const bold = (s) => text("b", "", s);
 const plain = (s) => document.createTextNode(s);
+
+// ---- Context: storylines in the news, their history, and a baseline memory --------------
+// Every headline that belongs to a known storyline (Iran, the Fed, tariffs...) is saved. Each new headline is read
+// against that history: a story that keeps escalating counts more, old news counts less, and good news after a run
+// of bad news counts more. A built-in timeline of major events since 2022 is the baseline.
+const CTX_KEY = "costbasis.context.v1";
+const TOPICS = [
+  { id: "mideast", name: "Iran and the Middle East", re: /\b(iran|iranian|israel|israeli|gaza|hamas|hezbollah|tehran|houthis?|hormuz|middle east)\b/i },
+  { id: "ukraine", name: "Russia and Ukraine", re: /\b(ukraine|ukrainian|russia|russian|putin|kyiv|kremlin)\b/i },
+  { id: "china", name: "China and Taiwan", re: /\b(china|chinese|taiwan|beijing|xi jinping)\b/i },
+  { id: "tariffs", name: "Tariffs and trade", re: /\b(tariffs?|trade war|trade deal|trade talks)\b/i },
+  { id: "fed", name: "The Fed and interest rates", re: /\b(the fed|federal reserve|powell|fomc|rate (cut|cuts|hike|hikes)|interest rates?)\b/i },
+  { id: "inflation", name: "Inflation", re: /\b(inflation|cpi|ppi|consumer prices)\b/i },
+  { id: "jobs", name: "Jobs and recession", re: /\b(jobs report|unemployment|jobless|payrolls|layoffs|recession)\b/i },
+  { id: "regulation", name: "Crypto regulation", re: /\b(sec|cftc|regulat\w*|lawsuit|stablecoins?|clarity act|genius act|crackdown)\b/i },
+  { id: "etf", name: "ETFs and big institutions", re: /\b(etfs?|blackrock|institutional|strategic (bitcoin )?reserve)\b/i },
+  { id: "hacks", name: "Hacks and collapses", re: /\b(hack|hacked|exploit|exploited|stolen|drained|rug ?pull|insolven\w*|bankrupt\w*|collapse[sd]?)\b/i },
+  { id: "stocks", name: "The stock market", re: /\b(stock market|stocks|s&p|nasdaq|dow jones|wall street)\b/i },
+  { id: "politics", name: "US politics", re: /\b(trump|biden|congress|white house|election|shutdown|senate)\b/i },
+  { id: "bitcoin", name: "Bitcoin", re: /\b(bitcoin|btc)\b/i },
+];
+const TOPIC_NAME = Object.fromEntries(TOPICS.map((t) => [t.id, t.name]));
+const topicsOf = (title) => TOPICS.filter((t) => t.re.test(title));
+// Built-in baseline: major events since 2022 that moved markets. [date, what happened, storylines, how hard it hit (-4 to +4)].
+const BASELINE = [
+  ["2022-02-24", "Russia invades Ukraine", ["ukraine", "stocks"], -3.5],
+  ["2022-03-16", "The Fed starts raising interest rates", ["fed", "inflation"], -2],
+  ["2022-05-09", "The Terra and Luna stablecoin collapses", ["hacks"], -4],
+  ["2022-06-13", "Celsius freezes withdrawals and crypto sells off", ["hacks"], -3.5],
+  ["2022-06-15", "The Fed raises rates by 0.75, the most since 1994", ["fed", "inflation"], -2.5],
+  ["2022-11-11", "FTX files for bankruptcy", ["hacks", "regulation"], -4],
+  ["2023-03-10", "Silicon Valley Bank collapses", ["hacks", "stocks", "fed"], -3.5],
+  ["2023-06-05", "The SEC sues Binance and Coinbase", ["regulation"], -3],
+  ["2023-06-15", "BlackRock files for a spot Bitcoin ETF", ["etf", "bitcoin"], 2.5],
+  ["2023-07-13", "A judge rules XRP sales on exchanges are not securities", ["regulation"], 3],
+  ["2023-07-26", "The Fed makes its last rate hike of the cycle", ["fed"], -1],
+  ["2023-10-07", "Hamas attacks Israel and war begins in Gaza", ["mideast"], -3],
+  ["2024-01-10", "The SEC approves spot Bitcoin ETFs", ["etf", "bitcoin", "regulation"], 3.5],
+  ["2024-04-13", "Iran launches drones and missiles at Israel", ["mideast"], -2.5],
+  ["2024-04-19", "The Bitcoin halving happens", ["bitcoin"], 1.5],
+  ["2024-08-05", "Global stocks and crypto sell off hard", ["stocks"], -3],
+  ["2024-09-18", "The Fed cuts rates for the first time since 2020", ["fed"], 2.5],
+  ["2024-11-05", "Trump wins the US election and crypto rallies", ["politics", "regulation"], 2.5],
+  ["2024-12-05", "Bitcoin passes $100,000 for the first time", ["bitcoin"], 2.5],
+  ["2025-01-23", "Trump signs an executive order backing crypto", ["politics", "regulation"], 2],
+  ["2025-03-06", "A Strategic Bitcoin Reserve is ordered", ["etf", "bitcoin", "politics"], 2.5],
+  ["2025-04-02", "Sweeping US tariffs are announced", ["tariffs", "stocks", "china"], -3.5],
+  ["2025-04-09", "Tariffs are paused for 90 days and markets surge", ["tariffs", "stocks"], 3],
+  ["2025-06-13", "Israel strikes Iran and a 12-day war begins", ["mideast"], -3],
+  ["2025-06-22", "The US strikes Iranian nuclear sites", ["mideast"], -2.5],
+  ["2025-06-24", "A ceasefire between Israel and Iran", ["mideast"], 2],
+  ["2025-07-18", "The GENIUS Act stablecoin law is signed", ["regulation", "politics"], 2.5],
+  ["2025-09-17", "The Fed cuts rates", ["fed"], 1.5],
+  ["2025-10-01", "The US government shuts down", ["politics"], -1.5],
+  ["2025-10-10", "A record crypto liquidation crash after a new China tariff threat", ["tariffs", "china", "hacks"], -3.5],
+].map(([d, title, topics, w]) => ({ t: Date.parse(d + "T12:00:00Z"), title, topics, w, base: true }));
+
+let ctxData = (() => {
+  try { const x = JSON.parse(localStorage.getItem(CTX_KEY) || "null"); if (x && Array.isArray(x.events)) return { events: x.events, started: x.started || Date.now(), lastAdded: x.lastAdded || 0 }; } catch (e) { /* start fresh */ }
+  return { events: [], started: Date.now(), lastAdded: 0 };
+})();
+function ingestContext(posts) {
+  const have = new Set(ctxData.events.map((e) => e.k));
+  let added = 0;
+  for (const p of posts) {
+    const topics = topicsOf(p.title).map((t) => t.id);
+    const w = scoreHeadline(p.title).w;
+    if (!topics.length || !w) continue;
+    const k = p.title.toLowerCase().trim().slice(0, 120);
+    if (have.has(k)) continue;
+    have.add(k);
+    ctxData.events.push({ k, t: p.t || Date.now(), title: p.title.slice(0, 160), topics, w, reach: Math.log10(10 + (p.ups || 0)) / 3, sub: p.sub || "" });
+    added++;
+  }
+  const cutoff = Date.now() - 120 * 86400000;
+  ctxData.events = ctxData.events.filter((e) => e.t > cutoff).sort((a, b) => b.t - a.t).slice(0, 1200);
+  if (added) ctxData.lastAdded = Date.now();
+  try { localStorage.setItem(CTX_KEY, JSON.stringify(ctxData)); } catch (e) { /* storage full or blocked */ }
+  return added;
+}
+// Where a storyline stands: the last 24 hours against the 4 days before.
+function topicState(id) {
+  const now = Date.now(), H = 3600000;
+  let bear24 = 0, bull24 = 0, bearPrior = 0, bullPrior = 0;
+  for (const e of ctxData.events) {
+    if (!e.topics.includes(id)) continue;
+    const age = now - e.t;
+    if (age <= 24 * H) { if (e.w < 0) bear24++; else bull24++; }
+    else if (age <= 120 * H) { if (e.w < 0) bearPrior++; else bullPrior++; }
+  }
+  let state = "quiet";
+  if (bear24 >= 2 && bear24 > (bearPrior / 4) * 1.3) state = "escalating";
+  else if (bear24 >= 1 && bearPrior === 0 && bull24 === 0) state = "new";
+  else if (bull24 >= 1 && bull24 >= bear24 && bearPrior + bear24 >= 2) state = "easing";
+  else if (bear24 + bearPrior >= 3 && bull24 === 0) state = "lingering";
+  else if (bull24 >= 2 && bull24 > (bullPrior / 4) * 1.3) state = "building";
+  else if (bull24 + bullPrior >= 3 && bear24 === 0) state = "lingering-up";
+  const dir = state === "escalating" || state === "new" || state === "lingering" ? -1 : state === "quiet" ? 0 : 1;
+  const past = BASELINE.filter((b) => b.topics.includes(id)).length;
+  return { state, dir, bear24, bull24, bearPrior, bullPrior, past, weight: (bear24 + bull24) * 2 + (bearPrior + bullPrior) * 0.5 + (state === "escalating" ? 3 : 0) };
+}
+function stateText(st) {
+  return ({
+    escalating: `escalating: ${st.bear24} bearish headlines in the last 24 hours, against ${st.bearPrior} in the 4 days before`,
+    new: "new: the first bearish headline on this story in the last 24 hours",
+    easing: `easing: good news after ${st.bearPrior + st.bear24} bearish headlines`,
+    lingering: `ongoing: ${st.bear24 + st.bearPrior} bearish headlines over several days with no relief, so it's partly priced in`,
+    building: `building: ${st.bull24} bullish headlines in the last 24 hours, against ${st.bullPrior} in the 4 days before`,
+    "lingering-up": `ongoing good news: ${st.bull24 + st.bullPrior} bullish headlines and no bad news`,
+    quiet: "quiet",
+  })[st.state];
+}
+// How this coin moved in the 10 days after past events of this kind, from its daily history.
+function reaction(topicId, sign, sym) {
+  const rows = sig.rawLong[sym]?.rows;
+  if (!rows || rows.length < 400 || !sign) return null;
+  let a = sig.longAsc[sym];
+  if (!a || a.len !== rows.length) a = sig.longAsc[sym] = { len: rows.length, asc: [...rows].sort((x, y) => x[0] - y[0]) };
+  let n = 0, right = 0, sum = 0;
+  for (const b of BASELINE) {
+    if (!b.topics.includes(topicId) || Math.sign(b.w) !== sign) continue;
+    const ts = b.t / 1000;
+    const i = a.asc.findIndex((r) => r[0] >= ts);
+    if (i < 0 || i + 10 >= a.asc.length || a.asc[i][0] - ts > 3 * 86400) continue;
+    const r = a.asc[i + 10][4] / a.asc[i][4] - 1;
+    n++; sum += r; if (Math.sign(r) === sign) right++;
+  }
+  return n >= 3 ? { n, right, avg: sum / n } : null;
+}
+const reactionText = (rx, sign, sym) => rx ? `After ${rx.n} past ${sign < 0 ? "bad-news" : "good-news"} events like this, ${sym} ${sign < 0 ? "fell" : "rose"} within 10 days in ${rx.right} of ${rx.n} (average move ${rx.avg >= 0 ? "+" : "−"}${Math.abs(rx.avg * 100).toFixed(1)}%).` : "";
+// How much a headline counts, given the story it belongs to.
+function contextMult(p, w) {
+  let best = { m: 1, note: "" };
+  for (const t of topicsOf(p.title)) {
+    const st = topicState(t.id);
+    let m = 1, why = "";
+    if (w < 0) { if (st.state === "escalating") { m = 1.5; why = "escalating"; } else if (st.state === "new") { m = 1.2; why = "a new story"; } else if (st.state === "lingering") { m = 0.7; why = "old news, already priced in"; } }
+    else if (w > 0) { if (st.state === "easing") { m = 1.4; why = "relief after bad news"; } else if (st.state === "building") { m = 1.3; why = "building"; } else if (st.state === "lingering-up") { m = 0.8; why = "ongoing good news"; } }
+    const rx = chartSym ? reaction(t.id, Math.sign(w), chartSym) : null;
+    if (rx && m !== 1) {
+      if (rx.right / rx.n >= 0.65 && Math.abs(rx.avg) >= 0.03) { m *= 1.15; why += `, and ${chartSym} usually followed through`; }
+      else if (rx.right / rx.n <= 0.35) { m *= 0.85; why += `, but ${chartSym} usually bounced back`; }
+    }
+    if (Math.abs(m - 1) > Math.abs(best.m - 1)) best = { m, note: `${t.name}: ${why} (×${m.toFixed(2)})` };
+  }
+  return best;
+}
+function contextSummary() {
+  const now = Date.now(), H = 3600000;
+  let sum = 0;
+  for (const e of ctxData.events) { const age = now - e.t; if (age > 6 * H && age <= 14 * 86400000) sum += e.w * e.reach * Math.pow(0.5, age / (36 * H)); }
+  const storylines = TOPICS.map((t) => ({ t, st: topicState(t.id) })).filter((x) => x.st.state !== "quiet").sort((a, b) => b.st.weight - a.st.weight);
+  return { bias: Math.tanh(sum / 14) * 0.5, storylines, escalating: storylines.filter((x) => x.st.state === "escalating") };
+}
+let memShown = "";
+function renderMemory(sym, ctx) {
+  const live = ctxData.events.length, baseN = BASELINE.length;
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  const long = sig.rawLong[sym]?.rows;
+  const stamp = [sym, live, ctxData.lastAdded, long?.length || 0, ctx.storylines.map((x) => x.t.id + x.st.state).join(","), Math.floor(Date.now() / 60000)].join("|");
+  if (stamp === memShown) return;
+  memShown = stamp;
+  el.sigMemSum.textContent = `Memory (${baseN + live} events)`;
+  const fmtD = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const lines = [];
+  const years = long ? (long.length / 365).toFixed(1) : "0";
+  lines.push(sigItem(0, `Memory is working. Built in: ${baseN} major events from ${fmtD(BASELINE[0].t)} to ${fmtD(BASELINE[baseN - 1].t)}. Saved live: ${live} headlines since ${fmtD(ctxData.started)}${ctxData.lastAdded ? ", last one added " + ago(ctxData.lastAdded) : ", none yet"}. ${long ? `${sym} price history used for reactions: ${years} years.` : `Loading ${sym} price history for reactions…`}`));
+  for (const x of ctx.storylines.slice(0, 6)) {
+    const sign = x.st.dir < 0 ? -1 : 1;
+    lines.push(sigItem(x.st.dir, `${x.t.name}: ${stateText(x.st)}.`, [`${x.st.past} similar events in the baseline.`, reactionText(reaction(x.t.id, sign, sym), sign, sym)].filter(Boolean).join(" ")));
+  }
+  if (!ctx.storylines.length) lines.push(sigItem(0, "No storyline is active right now."));
+  const merged = [...ctxData.events.map((e) => ({ t: e.t, title: e.title, w: e.w, topics: e.topics, live: true })), ...BASELINE].sort((a, b) => b.t - a.t).slice(0, 14);
+  for (const e of merged) lines.push(sigItem(Math.sign(e.w), e.title, `${fmtD(e.t)} · ${e.topics.map((id) => TOPIC_NAME[id]).filter(Boolean).slice(0, 2).join(", ")} · ${e.live ? "live" : "built in"}`));
+  el.sigMem.replaceChildren(...lines);
+}
+
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
@@ -2576,10 +2777,21 @@ function updateSignalLog(sym, chart, btc, d, callLabel) {
       if (Math.abs(p.contrib) < 0.4 && !major) continue;
       const about = p.kinds.map((k) => NEWS_KIND_NAME[k]).filter(Boolean).join(" and ") || "the markets";
       addLog({ coin: null, dir: Math.sign(p.contrib), url: p.url, text: `"${p.title}"${p.sub ? " (r/" + p.sub + ")" : ""}`,
-        effect: `About ${about}. ${Math.abs(p.contrib) >= 4 ? "Strongly" : Math.abs(p.contrib) >= 1.5 ? "Moderately" : "Mildly"} ${p.contrib < 0 ? "bearish: pushes toward selling" : "bullish: pushes toward buying"}${major ? "; major bad news counts extra and strongly favors selling while you're in profit" : ""}.` + now });
+        effect: `About ${about}.${p.ctxNote ? " Context: " + p.ctxNote + "." : ""} ${Math.abs(p.contrib) >= 4 ? "Strongly" : Math.abs(p.contrib) >= 1.5 ? "Moderately" : "Mildly"} ${p.contrib < 0 ? "bearish: pushes toward selling" : "bullish: pushes toward buying"}${major ? "; major bad news counts extra and strongly favors selling while you're in profit" : ""}.` + now });
     }
     const old = Date.now() - 4 * 86400000;
     for (const k of Object.keys(L.seenNews)) if (L.seenNews[k] < old) delete L.seenNews[k];
+  }
+  // Storylines: logged when one changes state and stays that way.
+  const ts = (L.snap._topics ??= {});
+  for (const t of TOPICS) {
+    const st = topicState(t.id), prev = ts[t.id];
+    if (prev === undefined) { ts[t.id] = st.state; dirty = true; }
+    else if (settled("topic|" + t.id, st.state, prev)) {
+      addLog({ coin: null, dir: st.dir, text: st.state === "quiet" ? `${t.name}: the story has gone quiet.` : `${t.name}: ${stateText(st)}.`,
+        effect: st.state === "quiet" ? "Headlines on this story go back to normal weight." : `Headlines on this story now count ${({ escalating: "more", new: "a little more", easing: "more when they're good news", lingering: "less, since it's old news", building: "more when they're good news", "lingering-up": "a little less" })[st.state]}.` });
+      ts[t.id] = st.state; dirty = true;
+    }
   }
   if (dirty) { try { localStorage.setItem(LOG_KEY, JSON.stringify(L)); } catch (e) { /* storage full or blocked */ } }
   renderSigLog();
@@ -2588,7 +2800,7 @@ function updateSignalLog(sym, chart, btc, d, callLabel) {
 let lastSigRead = null;
 function renderSignals() {
   const sym = chartSym;
-  el.sigCoin.textContent = sym ? `· ${sym}` : "";
+  el.sigCoin.textContent = "";
   showCash();
   const done = () => refitBuys();
   if (!sym) { setSig("Add a buy to get a signal.", "", null); el.sigMood.textContent = ""; el.sigWatch.hidden = true; return done(); }
@@ -2602,7 +2814,8 @@ function renderSignals() {
   const h = summarize(trades).by[sym] || { qty: 0, cost: 0 };
   const cash = Math.max(0, cashNow() ?? 0);
   const fee = feeRate();
-  const d = decide({ chart, btc, fng: sig.fng, news: sig.news, qty: h.qty, cost: h.cost, cash, fee: fee.rate, coin: sym });
+  const ctx = contextSummary();
+  const d = decide({ chart, btc, fng: sig.fng, news: sig.news, ctx, qty: h.qty, cost: h.cost, cash, fee: fee.rate, coin: sym });
   lastSigRead = sym;
 
   const lean = d.S >= 0.25 ? "Leans buy" : d.S <= -0.25 ? "Leans sell" : "Neutral";
@@ -2631,10 +2844,16 @@ function renderSignals() {
   }
 
   // The mood line: trend, fear and greed, news.
-  const mood = [chart.regime > 0 ? "Uptrend" : chart.regime < 0 ? "Downtrend" : "No clear trend"];
-  if (sig.fng) mood.push(`Fear & greed ${sig.fng.value}`);
-  if (sig.news) mood.push(sig.news.major ? "Major bad news" : `News ${sig.news.score > 0.15 ? "positive" : sig.news.score < -0.15 ? "negative" : "mixed"}`);
-  el.sigMood.textContent = mood.join(" · ");
+  const mood = [text("span", chart.regime > 0 ? "up" : chart.regime < 0 ? "down" : "", chart.regime > 0 ? "Uptrend" : chart.regime < 0 ? "Downtrend" : "No clear trend")];
+  if (sig.fng) {
+    const f = sig.fng.value, b = document.createElement("span");
+    b.append("Fear & greed ", text("span", f >= 55 ? "up" : f <= 45 ? "down" : "", String(f)));
+    mood.push(b);
+  }
+  if (sig.news) mood.push(document.createTextNode(sig.news.major ? "Major bad news" : `News ${sig.news.score > 0.15 ? "positive" : sig.news.score < -0.15 ? "negative" : "mixed"}`));
+  const moodNodes = [];
+  mood.forEach((n, i) => { if (i) moodNodes.push(document.createTextNode(" · ")); moodNodes.push(n); });
+  el.sigMood.replaceChildren(...moodNodes);
   el.sigWatch.textContent = chart.watches[0] || "";
   el.sigWatch.hidden = !chart.watches.length;
 
@@ -2653,6 +2872,11 @@ function renderSignals() {
       t: n.major ? `Major bad news is out: "${n.major.title}". That weighs heavily, more so when you're in profit.`
         : `Headlines lean ${n.score > 0.15 ? "positive" : n.score < -0.15 ? "negative" : "mixed"} (${n.counted} market-moving posts out of ${n.total}).${Math.abs(n.econ) > 0.15 ? ` Economy news (inflation, rates, jobs) leans ${n.econ > 0 ? "positive" : "negative"}.` : ""}` });
   }
+  for (const x of ctx.storylines.slice(0, 3)) {
+    const sign = x.st.dir < 0 ? -1 : 1, rx = reaction(x.t.id, sign, sym);
+    items.push({ v: x.st.dir * (x.st.state === "escalating" ? 0.45 : 0.3), dir: x.st.dir, t: `${x.t.name}: ${stateText(x.st)}.`, stat: [reactionText(rx, sign, sym), "New headlines on this story are weighted by this."].filter(Boolean).join(" ") });
+  }
+  if (Math.abs(ctx.bias) > 0.1) items.push({ v: ctx.bias, dir: Math.sign(ctx.bias), t: `The last two weeks of news in memory lean ${ctx.bias > 0 ? "positive" : "negative"} (${sgnS(ctx.bias)} on the signal), even for stories no longer on the hot list.` });
   for (const w of d.extraWhy || []) items.push({ v: -0.5, dir: -1, t: `Taking some profit because ${w}.` });
   items.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   el.sigList.replaceChildren(...items.map((x) => sigItem(x.dir, x.t, x.stat)), sigItem(0, chart.context), ...chart.watches.slice(1, 4).map((w) => sigItem(0, "Watch: " + w + ".")));
@@ -2663,6 +2887,7 @@ function renderSignals() {
   const newsNote = sig.newsState === "ok" ? `Headlines come from ${sig.newsVia === "a relay" ? "Reddit, through a relay," : "Reddit"} and are checked every minute.${estNote}`
     : sig.newsState === "failed" ? `Couldn't reach Reddit${sig.newsErr ? " (" + sig.newsErr + ")" : ""}, so news isn't counted right now.` : "Checking Reddit headlines…";
   updateSignalLog(sym, chart, btc, d, el.sigCall.textContent);
+  renderMemory(sym, ctx);
   el.sigNote.textContent = `Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
   done();
 }
@@ -2694,7 +2919,7 @@ function render() {
   // The fourth tile: the market price of the coin in the most recent buy.
   const latest = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""))[0];
   const sym = latest ? latest.coin : "";
-  el.mktLabel.textContent = sym ? `Market price · ${sym}` : "Market price";
+  el.mktLabel.textContent = "Market price";
   el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting…";
   if (sym !== chartSym) { chartSym = sym; loadChart(); loadSignalData(); }
   loadPortfolio();
@@ -2736,13 +2961,13 @@ function render() {
     }
   }
   const avgRow = sym && by[sym] ? by[sym] : null;
-  el.avgLabel.textContent = sym ? `Average entry · ${sym}` : "Average entry";
+  el.avgLabel.textContent = "Average entry";
   el.avgPrice.textContent = avgRow ? usdSix.format(avgRow.cost / avgRow.qty) : "—";
 
   // Break-even price for the latest coin: the price at which the coins still held, plus what was realized, come out even.
   {
     const realSym = sym ? trades.filter((t) => t.coin === sym && t.side === "sell").reduce((s, t) => s + (sales[t.id] || 0), 0) : 0;
-    el.beLabel.textContent = sym ? `Break-even price · ${sym}` : "Break-even price";
+    el.beLabel.textContent = "Break-even price";
     el.breakEven.textContent = avgRow && avgRow.qty > 0 ? usdSix.format((avgRow.cost - realSym) / avgRow.qty) : "—";
   }
 
