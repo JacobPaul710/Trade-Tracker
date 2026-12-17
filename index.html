@@ -329,7 +329,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.6</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.7</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1091,9 +1091,12 @@ async function loadPrices(extra = []) {
   if (got) {
     prices = { ...prices, ...next };
     const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    priceNote = got === held.length
-      ? `Live prices from ${via}, as of ${time}.`
-      : `Prices for ${got} of ${held.length} coins from ${via}, as of ${time}.`;
+    // Coinbase's own check gets the short note; a CoinGecko fallback still names its source.
+    priceNote = got === held.length && via === "Coinbase"
+      ? `Last Coinbase check at ${time}.`
+      : got === held.length
+        ? `Live prices from ${via}, as of ${time}.`
+        : `Prices for ${got} of ${held.length} coins from ${via}, as of ${time}.`;
     el.liveBadge.classList.remove("off");
     el.liveText.textContent = "Live · " + time;
   } else {
@@ -1211,7 +1214,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.6";
+const APP_VERSION = "0.8.7";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
