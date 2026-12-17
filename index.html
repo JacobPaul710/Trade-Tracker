@@ -90,7 +90,8 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .holding .spent { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
 .holding .live { grid-column: 1 / -1; font-size: 13px; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
 .micRow { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
-.micPair { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+.micPair { display: flex; align-items: center; justify-content: center; gap: 28px; width: 100%; }
+section[aria-labelledby="totalsHead"] > div:first-child, section[aria-labelledby="addHead"] > h2 { text-align: center; }
 .mic { flex: 0 0 auto; width: 72px; height: 72px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; position: relative; box-shadow: 0 8px 24px -8px var(--accent); }
 .mic.on { background: var(--live); box-shadow: 0 8px 24px -8px var(--live); }
 .mic.on::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px solid var(--live); animation: pulse 1.4s ease-out infinite; }
@@ -387,7 +388,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.26</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.27</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1437,7 +1438,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.26";
+const APP_VERSION = "0.8.27";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
