@@ -464,7 +464,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.48</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.49</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1561,7 +1561,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.48";
+const APP_VERSION = "0.8.49";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2716,6 +2716,10 @@ setInterval(() => { if (!document.hidden && trades.length) loadPortfolio(true); 
 setInterval(() => { if (!document.hidden && chartSym) loadSignalData(true); }, 60 * 1000);
 el.cash.addEventListener("focus", () => { const v = cashNow(); el.cash.value = v === null ? "" : String(Math.round(v * 100) / 100); el.cash.select(); });
 el.cash.addEventListener("blur", commitCash);
+// It saves as you type, a moment after you stop, so nothing is lost if the app is closed straight away.
+let cashTimer = 0;
+el.cash.addEventListener("input", () => { clearTimeout(cashTimer); cashTimer = setTimeout(commitCash, 600); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && document.activeElement === el.cash) commitCash(); });
 el.cash.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.cash.blur(); } });
 el.sigWhyBox.addEventListener("toggle", refitBuys);
 if (trades.length) loadPrices();
