@@ -388,7 +388,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.29</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.30</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1442,7 +1442,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.29";
+const APP_VERSION = "0.8.30";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1779,7 +1779,7 @@ document.addEventListener("visibilitychange", () => {
   else pullNow();
 });
 // Buys added on another device show up here within a minute, without tapping anything.
-setInterval(() => { if (!document.hidden) pullNow(); }, 60 * 1000);
+setInterval(() => { if (!document.hidden) pullNow(); }, 10 * 1000);
 setInterval(() => { if (!document.hidden && trades.length) loadPrices(); }, 5000);
 
 el.when.value = ymd(new Date());
