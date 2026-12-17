@@ -234,8 +234,9 @@ details[open] summary { margin-bottom: 12px; }
   .targets { margin-top: 6px; gap: 4px; }
   .buyto { font-size: 12px; }
   .buyto .buyto-row { font-size: 14px; }
-  .mic { width: 44px; height: 44px; font-size: 10px; }
+  .mic { width: 50px; height: 50px; font-size: 11px; }
   .micRow { gap: 4px; }
+  #shotBtn { padding: 9px 15px; font-size: 14px; }
   .fields { gap: 6px; margin-top: 8px; }
   .fields input { padding: 6px 10px; }
   .fields label { gap: 2px; font-size: 12px; }
@@ -395,7 +396,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.34</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.35</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1452,7 +1453,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.34";
+const APP_VERSION = "0.8.35";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
