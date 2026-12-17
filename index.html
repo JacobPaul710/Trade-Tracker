@@ -251,6 +251,9 @@ details.backup > summary { text-align: center; }
 .sigList .stat { display: block; color: var(--muted); font-size: 12px; }
 .sigList a { color: var(--ink); }
 .sigLogBox { margin-top: 10px; }
+.sigList li.memYear { display: block; }
+.memYear > details > summary { color: var(--accent); font-size: 13px; cursor: pointer; }
+.memYear > details[open] > summary { margin-bottom: 6px; }
 .sigLogBox > summary { text-align: center; color: var(--accent); font-size: 14px; }
 .sigLogBox[open] > summary { margin-bottom: 6px; }
 .sigH3 { margin: 10px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -478,7 +481,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.58</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.59</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1575,7 +1578,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.58";
+const APP_VERSION = "0.8.59";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2401,12 +2404,62 @@ async function redditHot(subs, group, errs) {
   }
   return null;
 }
+
+// Other news sources that allow a browser to read them: crypto news sites' feeds, and GDELT, a free index of world news.
+const NEWS_FEEDS = [
+  { url: "https://www.coindesk.com/arc/outboundfeeds/rss/", name: "CoinDesk", group: "crypto" },
+  { url: "https://cointelegraph.com/rss", name: "Cointelegraph", group: "crypto" },
+  { url: "https://decrypt.co/feed", name: "Decrypt", group: "crypto" },
+];
+const relay2 = (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`;
+const recent3d = (t) => Number.isFinite(t) && Date.now() - t < 3 * 86400000;
+async function feedNews(f, errs) {
+  const mk = (title, link, t, rank) => ({ title: String(title || "").trim(), ups: Math.round(3000 / (1 + rank * 0.4)), est: true, rank, url: link, src: f.name, group: f.group, t });
+  const j = await fetchText(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(f.url)}`, f.name, errs);
+  if (j) {
+    try {
+      const d = JSON.parse(j);
+      const out = (d.items || []).map((it, i) => mk(it.title, it.link, Date.parse(String(it.pubDate || "").replace(" ", "T") + "Z"), i)).filter((p) => p.title && recent3d(p.t));
+      if (out.length) return out;
+    } catch (e) { /* not JSON */ }
+  }
+  const x = await fetchText(relay2(f.url), f.name + " relay", errs);
+  if (!x) return null;
+  const doc = new DOMParser().parseFromString(x, "text/xml");
+  const out = [...doc.querySelectorAll("item")].map((it, i) => mk(it.querySelector("title")?.textContent, it.querySelector("link")?.textContent, Date.parse(it.querySelector("pubDate")?.textContent || ""), i)).filter((p) => p.title && recent3d(p.t));
+  if (!out.length) errs.add(`${f.name} gave no feed`);
+  return out.length ? out : null;
+}
+const GDELT_LIVE = '(iran OR israel OR ukraine OR russia OR china OR taiwan OR tariffs OR "federal reserve" OR inflation OR recession OR "stock market" OR bitcoin OR crypto OR stellar OR xrp)';
+const gdeltTime = (s) => { const m = String(s || "").match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : NaN; };
+async function gdelt(query, timespan, max, errs, label = "GDELT") {
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query + " sourcelang:english")}&mode=artlist&format=json&maxrecords=${max}&timespan=${timespan}&sort=hybridrel`;
+  let t = await fetchText(url, label, errs);
+  let d = null;
+  try { d = t && JSON.parse(t); } catch (e) { errs.add(`${label} busy`); }
+  if (!d) { t = await fetchText(relay2(url), label + " relay", errs); try { d = t && JSON.parse(t); } catch (e) { d = null; } }
+  if (!d) return null;
+  return (d.articles || []).map((a, i) => {
+    const title = String(a.title || "").trim(), kinds = scoreHeadline(title).kinds;
+    return { title, ups: Math.round(1500 / (1 + i * 0.4)), est: true, rank: i, url: a.url, src: a.domain || "GDELT", via: "world news (GDELT)", group: kinds.has("crypto") ? "crypto" : kinds.has("econ") || kinds.has("mkt") ? "markets" : "news", t: gdeltTime(a.seendate) };
+  }).filter((p) => p.title && Number.isFinite(p.t));
+}
+async function gdeltLive(errs) { const r = await gdelt(GDELT_LIVE, "24h", 40, errs); return r && r.length ? r : null; }
 async function loadNews(sym) {
   sig.newsAt = Date.now();
   const errs = new Set();
-  const jobs = Object.entries(NEWS_GROUPS).map(([g, subs]) => redditHot(subs, g, errs));
-  if (COIN_SUBS[sym] && sym !== "BTC") jobs.push(redditHot([COIN_SUBS[sym]], "coin", errs));
+  const jobs = [];
+  const tryReddit = !(sig.redditDownUntil > Date.now());
+  if (tryReddit) {
+    jobs.push(...Object.entries(NEWS_GROUPS).map(([g, subs]) => redditHot(subs, g, errs)));
+    if (COIN_SUBS[sym] && sym !== "BTC") jobs.push(redditHot([COIN_SUBS[sym]], "coin", errs));
+  }
+  const nReddit = jobs.length;
+  jobs.push(...NEWS_FEEDS.map((f) => feedNews(f, errs)), gdeltLive(errs));
   const parts = await Promise.all(jobs);
+  if (tryReddit && !parts.slice(0, nReddit).some(Boolean)) sig.redditDownUntil = Date.now() + 15 * 60000;
+  sig.newsSrc = [...new Set(parts.filter(Boolean).flat().map((p) => p.via || p.src || "Reddit"))];
+  backfillContext();
   sig.newsErr = [...errs].slice(0, 4).join(", ");
   // The same story is often posted in several communities: count it once, with its biggest audience.
   const byTitle = new Map();
@@ -2533,48 +2586,173 @@ const TOPICS = [
   { id: "stocks", name: "The stock market", re: /\b(stock market|stocks|s&p|nasdaq|dow jones|wall street)\b/i },
   { id: "politics", name: "US politics", re: /\b(trump|biden|congress|white house|election|shutdown|senate)\b/i },
   { id: "bitcoin", name: "Bitcoin", re: /\b(bitcoin|btc)\b/i },
+  { id: "stellar", name: "Stellar and XLM", re: /\b(xlm|lumens|soroban|stellar (network|blockchain|development foundation|lumens))\b/i },
+  { id: "xrp", name: "XRP and Ripple (XLM often moves with it)", re: /\b(xrp|ripple)\b/i },
+  { id: "ai", name: "AI and tech stocks", re: /\b(nvidia|ai (bubble|stocks|spending)|openai|chipmakers?|semiconductors?)\b/i },
+  { id: "housing", name: "Housing", re: /\b(housing|home sales|home prices|mortgage rates?|homebuilders?)\b/i },
+  { id: "memecoins", name: "Meme coins and Trump crypto", re: /\b(meme ?coins?|\$?trump coin|world liberty|wlfi|\$trump|melania)\b/i },
 ];
+// What GDELT is asked for when filling the memory with the last 3 months of real headlines, one storyline at a time.
+const TOPIC_QUERY = {
+  mideast: "(iran OR israel OR gaza OR hormuz)", ukraine: "(ukraine OR russia OR putin)", china: "(china OR taiwan)", tariffs: "tariffs",
+  fed: '("federal reserve" OR "interest rates" OR "rate hike" OR "rate cut")', inflation: "(inflation OR cpi)", jobs: '(unemployment OR "jobs report" OR recession OR layoffs)',
+  regulation: 'crypto (sec OR cftc OR regulation OR "clarity act")', etf: '("bitcoin etf" OR "crypto etf" OR "spot etf")', hacks: "crypto (hack OR exploit OR stolen)",
+  stocks: '("stock market" OR nasdaq OR "wall street")', bitcoin: "bitcoin", stellar: '(xlm OR "stellar network" OR "stellar development foundation")', xrp: "(xrp OR ripple)",
+  ai: '(nvidia OR "ai stocks" OR "ai bubble" OR chipmakers)', housing: '("home sales" OR "housing market" OR "mortgage rates")', memecoins: '(memecoin OR "world liberty financial" OR "trump coin")',
+};
 const TOPIC_NAME = Object.fromEntries(TOPICS.map((t) => [t.id, t.name]));
 const topicsOf = (title) => TOPICS.filter((t) => t.re.test(title));
 // Built-in baseline: major events since 2022 that moved markets. [date, what happened, storylines, how hard it hit (-4 to +4)].
 const BASELINE = [
+  // 2022
+  ["2022-01-05", "Fed minutes signal faster tightening and crypto drops", ["fed"], -2],
   ["2022-02-24", "Russia invades Ukraine", ["ukraine", "stocks"], -3.5],
+  ["2022-03-09", "Biden signs an executive order on crypto", ["regulation", "politics"], 1.5],
   ["2022-03-16", "The Fed starts raising interest rates", ["fed", "inflation"], -2],
   ["2022-05-09", "The Terra and Luna stablecoin collapses", ["hacks"], -4],
+  ["2022-06-10", "US inflation hits 8.6%, hotter than expected", ["inflation"], -2.5],
   ["2022-06-13", "Celsius freezes withdrawals and crypto sells off", ["hacks"], -3.5],
   ["2022-06-15", "The Fed raises rates by 0.75, the most since 1994", ["fed", "inflation"], -2.5],
+  ["2022-07-01", "Three Arrows Capital files for bankruptcy", ["hacks"], -2],
+  ["2022-07-05", "Voyager Digital files for bankruptcy", ["hacks"], -1.5],
+  ["2022-08-26", "Powell warns of pain ahead at Jackson Hole", ["fed"], -2.5],
+  ["2022-09-13", "Hot inflation report gives stocks their worst day since 2020", ["inflation", "stocks"], -3],
+  ["2022-11-08", "FTX runs out of money as Binance offers a rescue", ["hacks"], -3.5],
+  ["2022-11-10", "Inflation cools to 7.7% and markets surge", ["inflation", "stocks"], 3],
   ["2022-11-11", "FTX files for bankruptcy", ["hacks", "regulation"], -4],
+  // 2023
+  ["2023-01-12", "Inflation keeps cooling and crypto starts a new-year rally", ["inflation"], 1.5],
+  ["2023-02-09", "The SEC shuts down Kraken's staking program", ["regulation"], -2],
+  ["2023-02-13", "Regulators order Paxos to stop issuing BUSD", ["regulation"], -1.5],
+  ["2023-03-08", "Crypto bank Silvergate winds down", ["hacks"], -2],
   ["2023-03-10", "Silicon Valley Bank collapses", ["hacks", "stocks", "fed"], -3.5],
+  ["2023-03-11", "USDC loses its dollar peg over SVB exposure", ["hacks"], -3],
+  ["2023-03-12", "The Fed backstops bank deposits and crypto rebounds", ["fed"], 2.5],
+  ["2023-03-27", "The CFTC sues Binance", ["regulation"], -2],
   ["2023-06-05", "The SEC sues Binance and Coinbase", ["regulation"], -3],
   ["2023-06-15", "BlackRock files for a spot Bitcoin ETF", ["etf", "bitcoin"], 2.5],
-  ["2023-07-13", "A judge rules XRP sales on exchanges are not securities", ["regulation"], 3],
+  ["2023-07-13", "A judge rules XRP sales on exchanges are not securities; XLM jumps with XRP", ["regulation", "xrp", "stellar"], 3.5],
   ["2023-07-26", "The Fed makes its last rate hike of the cycle", ["fed"], -1],
+  ["2023-08-29", "Grayscale beats the SEC in court over a Bitcoin ETF", ["etf", "regulation"], 2.5],
   ["2023-10-07", "Hamas attacks Israel and war begins in Gaza", ["mideast"], -3],
+  ["2023-11-21", "Binance settles with the US for $4.3 billion and CZ steps down", ["regulation"], 1],
+  ["2023-12-13", "The Fed signals rate cuts in 2024", ["fed"], 2],
+  // 2024
   ["2024-01-10", "The SEC approves spot Bitcoin ETFs", ["etf", "bitcoin", "regulation"], 3.5],
+  ["2024-03-14", "Bitcoin reaches a new record near $73,000", ["bitcoin"], 2],
   ["2024-04-13", "Iran launches drones and missiles at Israel", ["mideast"], -2.5],
-  ["2024-04-19", "The Bitcoin halving happens", ["bitcoin"], 1.5],
+  ["2024-04-19", "Israel strikes back at Iran on the day of the Bitcoin halving", ["mideast", "bitcoin"], -1.5],
+  ["2024-05-23", "The SEC clears the way for Ethereum ETFs", ["etf", "regulation"], 2],
+  ["2024-07-05", "Mt. Gox starts repaying creditors in bitcoin", ["bitcoin"], -2],
+  ["2024-07-13", "Trump survives an assassination attempt and crypto rises", ["politics"], 1.5],
   ["2024-08-05", "Global stocks and crypto sell off hard", ["stocks"], -3],
   ["2024-09-18", "The Fed cuts rates for the first time since 2020", ["fed"], 2.5],
+  ["2024-10-01", "Iran fires about 180 missiles at Israel", ["mideast"], -2.5],
   ["2024-11-05", "Trump wins the US election and crypto rallies", ["politics", "regulation"], 2.5],
+  ["2024-11-23", "XLM more than triples in a month, rallying with XRP", ["stellar", "xrp"], 3.5],
+  ["2024-12-04", "Paul Atkins is picked to lead the SEC", ["regulation"], 1.5],
   ["2024-12-05", "Bitcoin passes $100,000 for the first time", ["bitcoin"], 2.5],
+  ["2024-12-18", "The Fed cuts but signals fewer cuts ahead, and crypto drops", ["fed"], -2.5],
+  // 2025
   ["2025-01-23", "Trump signs an executive order backing crypto", ["politics", "regulation"], 2],
+  ["2025-01-27", "A Chinese AI model triggers a tech stock sell-off", ["stocks", "china"], -2],
+  ["2025-02-03", "New tariffs on Canada, Mexico and China spark a crypto liquidation", ["tariffs", "china"], -3],
+  ["2025-02-21", "Bybit is hacked for about $1.5 billion", ["hacks"], -3],
+  ["2025-02-21", "The SEC agrees to drop its case against Coinbase", ["regulation"], 1.5],
+  ["2025-03-02", "Trump names XRP, Solana and Cardano for a US crypto reserve", ["etf", "politics", "xrp"], 3],
   ["2025-03-06", "A Strategic Bitcoin Reserve is ordered", ["etf", "bitcoin", "politics"], 2.5],
   ["2025-04-02", "Sweeping US tariffs are announced", ["tariffs", "stocks", "china"], -3.5],
   ["2025-04-09", "Tariffs are paused for 90 days and markets surge", ["tariffs", "stocks"], 3],
+  ["2025-05-12", "The US and China agree to cut tariffs for 90 days", ["tariffs", "china"], 2.5],
+  ["2025-05-22", "Bitcoin sets a new record above $110,000", ["bitcoin"], 2],
   ["2025-06-13", "Israel strikes Iran and a 12-day war begins", ["mideast"], -3],
   ["2025-06-22", "The US strikes Iranian nuclear sites", ["mideast"], -2.5],
   ["2025-06-24", "A ceasefire between Israel and Iran", ["mideast"], 2],
+  ["2025-07-14", "Bitcoin passes $120,000 and XLM rallies with XRP", ["bitcoin", "stellar", "xrp"], 2.5],
+  ["2025-07-17", "The House passes the CLARITY Act for crypto markets", ["regulation"], 1.5],
   ["2025-07-18", "The GENIUS Act stablecoin law is signed", ["regulation", "politics"], 2.5],
+  ["2025-08-07", "An executive order opens 401(k) plans to crypto", ["politics", "etf"], 1.5],
+  ["2025-08-22", "Powell hints at rate cuts at Jackson Hole", ["fed"], 2],
   ["2025-09-17", "The Fed cuts rates", ["fed"], 1.5],
   ["2025-10-01", "The US government shuts down", ["politics"], -1.5],
-  ["2025-10-10", "A record crypto liquidation crash after a new China tariff threat", ["tariffs", "china", "hacks"], -3.5],
-].map(([d, title, topics, w]) => ({ t: Date.parse(d + "T12:00:00Z"), title, topics, w, base: true }));
+  ["2025-10-06", "Bitcoin hits a record near $126,000", ["bitcoin"], 2],
+  ["2025-10-10", "A record crypto liquidation crash after a 100% China tariff threat", ["tariffs", "china", "hacks"], -4],
+  ["2025-11-12", "The government shutdown ends", ["politics"], 1],
+  ["2025-11-18", "Bitcoin falls below $90,000, erasing its 2025 gains", ["bitcoin"], -2.5],
+  ["2025-12-10", "The Fed cuts rates for the third time in a row", ["fed"], 1],
+  // 2026
+  ["2026-01-15", "CME announces regulated XLM futures", ["stellar", "etf"], 1.5],
+  ["2026-01-28", "The Fed holds rates and cuts look further off", ["fed"], -0.5],
+  ["2026-02-28", "The US and Israel strike Iran and a new war begins; Bitcoin drops to $63,000", ["mideast"], -3.5],
+  ["2026-03-17", "SEC and CFTC guidance treats XRP and other tokens as commodities", ["regulation", "xrp"], 2.5],
+  ["2026-04-08", "A ceasefire with Iran", ["mideast"], 2],
+  ["2026-04-29", "A split Fed holds rates and Bitcoin slips to $75,000", ["fed"], -1.5],
+  ["2026-05-27", "DTCC picks Stellar for tokenized securities and XLM jumps about 40%", ["stellar", "etf"], 4],
+  ["2026-05-28", "Fresh US strikes on Iran wipe $80 billion off crypto", ["mideast"], -2.5],
+  ["2026-06-09", "The US strikes Iran after a helicopter is downed near Hormuz", ["mideast"], -2.5],
+  ["2026-07-29", "The Fed holds while three officials push for a hike", ["fed", "inflation"], -1],
+  ["2026-09-16", "The Fed raises rates for the first time since 2023", ["fed", "inflation"], -2],
+  ["2026-10-29", "Binance is hacked for about $6.3 billion and Bitcoin falls below $78,000", ["hacks"], -4],
+  ["2026-11-21", "Bitcoin hits its yearly low near $55,000", ["bitcoin"], -3],
+  ["2026-12-09", "The Fed raises rates again, to 4-4.25%", ["fed", "inflation"], -2],
+  // More detailed stories
+  ["2022-01-21", "Crypto sells off and Bitcoin drops below $36,000", ["bitcoin"], -2],
+  ["2022-05-12", "Tether briefly loses its dollar peg during the Terra crash", ["hacks"], -2.5],
+  ["2022-06-18", "Bitcoin falls below $18,000", ["bitcoin"], -3],
+  ["2022-08-02", "The Nomad bridge is drained for about $190 million", ["hacks"], -1],
+  ["2022-08-08", "The US sanctions the crypto mixer Tornado Cash", ["regulation"], -1],
+  ["2022-10-06", "The BNB Chain bridge is exploited for about $570 million", ["hacks"], -1.5],
+  ["2022-12-12", "Sam Bankman-Fried is arrested in the Bahamas", ["regulation"], 0.5],
+  ["2023-01-19", "Crypto lender Genesis files for bankruptcy", ["hacks"], -1],
+  ["2023-10-16", "A false report of a Bitcoin ETF approval briefly spikes the price", ["etf", "bitcoin"], 1],
+  ["2023-12-04", "Bitcoin passes $40,000 for the first time since 2022", ["bitcoin"], 1.5],
+  ["2024-01-11", "Bitcoin ETFs start trading and the price drops on sell-the-news", ["etf", "bitcoin"], -1.5],
+  ["2024-05-31", "Japan's DMM Bitcoin is hacked for about $305 million", ["hacks"], -1],
+  ["2024-07-08", "Germany's government sells seized bitcoin", ["bitcoin"], -1.5],
+  ["2024-07-23", "Ether ETFs start trading", ["etf"], 0.5],
+  ["2024-07-27", "Trump promises a US bitcoin stockpile at the Bitcoin conference", ["politics", "bitcoin"], 1.5],
+  ["2024-09-16", "The Trump family launches World Liberty Financial", ["politics", "memecoins"], 0.5],
+  ["2025-01-17", "Trump launches his own $TRUMP meme coin", ["politics", "memecoins"], -1],
+  ["2025-01-19", "The Melania coin launches and $TRUMP crashes amid rug-pull talk", ["politics", "memecoins", "hacks"], -1.5],
+  ["2025-01-23", "The SEC drops the rule that kept banks from holding crypto", ["regulation"], 1],
+  ["2025-02-14", "A meme coin promoted by Argentina's president collapses", ["hacks", "memecoins"], -1],
+  ["2025-03-07", "The White House crypto summit disappoints the market", ["politics"], -1],
+  ["2025-05-22", "Trump hosts a dinner for top $TRUMP coin holders, drawing criticism", ["politics", "memecoins"], -0.5],
+  ["2025-06-05", "Stablecoin issuer Circle goes public and its shares soar", ["etf", "regulation"], 1.5],
+  ["2025-09-01", "World Liberty's WLFI token starts trading and slides", ["politics", "memecoins"], -0.5],
+  ["2025-10-23", "Trump pardons Binance founder Changpeng Zhao", ["regulation", "politics"], 1],
+  ["2025-11-03", "DeFi protocol Balancer is exploited for about $120 million", ["hacks"], -1],
+  ["2026-05-12", "Report: the Trump family made about $1.55 billion selling WLFI tokens", ["politics", "memecoins"], -0.5],
+  ["2026-06-30", "Trump's disclosure shows at least $1.4 billion in crypto income in 2025", ["politics", "memecoins"], -0.5],
+  ["2026-10-06", "Nvidia closes at a record, worth about $5.8 trillion", ["ai", "stocks"], 1.5],
+  ["2026-11-09", "Nvidia sinks as its board probes CEO Jensen Huang's affairs and a suspected spy link", ["ai", "stocks", "china"], -2.5],
+  ["2026-11-12", "Jensen Huang resigns as Nvidia CEO and AI stocks slide", ["ai", "stocks"], -3],
+  ["2026-11-20", "Nvidia drops 14% in a day, its worst week since 2008", ["ai", "stocks"], -3],
+  ["2026-12-09", "Existing home sales fall 14.7% from a year earlier", ["housing"], -1],
+].map(([d, title, topics, w]) => ({ t: Date.parse(d + "T12:00:00Z"), title, topics, w, base: true })).sort((a, b) => a.t - b.t);
 
 let ctxVer = 0;
 let ctxData = (() => {
-  try { const x = JSON.parse(localStorage.getItem(CTX_KEY) || "null"); if (x && Array.isArray(x.events)) return { events: x.events, started: x.started || Date.now(), lastAdded: x.lastAdded || 0 }; } catch (e) { /* start fresh */ }
-  return { events: [], started: Date.now(), lastAdded: 0 };
+  try { const x = JSON.parse(localStorage.getItem(CTX_KEY) || "null"); if (x && Array.isArray(x.events)) return { events: x.events, started: x.started || Date.now(), lastAdded: x.lastAdded || 0, filledAt: x.filledAt || 0 }; } catch (e) { /* start fresh */ }
+  return { events: [], started: Date.now(), lastAdded: 0, filledAt: 0 };
 })();
+// Once a week, fill the memory with the last 3 months of real headlines from GDELT, one storyline at a time (GDELT asks for 5 seconds between requests).
+let fillBusy = false;
+async function backfillContext() {
+  if (fillBusy || Date.now() - ctxData.filledAt < 7 * 86400000) return;
+  fillBusy = true;
+  const errs = new Set();
+  let got = 0;
+  for (const [id, q] of Object.entries(TOPIC_QUERY)) {
+    await sleepMs(6000);
+    const r = await gdelt(q, "3months", 250, errs, "GDELT history");
+    if (r) { got += r.length; ingestContext(r.map((p) => ({ ...p, bf: true }))); }
+  }
+  if (got) { ctxData.filledAt = Date.now(); ingestContext([]); }
+  sig.fillErr = got ? "" : [...errs].slice(0, 2).join(", ");
+  fillBusy = false;
+  renderSignals();
+}
 function ingestContext(posts) {
   const have = new Set(ctxData.events.map((e) => e.k));
   let added = 0;
@@ -2585,11 +2763,11 @@ function ingestContext(posts) {
     const k = p.title.toLowerCase().trim().slice(0, 120);
     if (have.has(k)) continue;
     have.add(k);
-    ctxData.events.push({ k, t: p.t || Date.now(), title: p.title.slice(0, 160), topics, w, reach: Math.log10(10 + (p.ups || 0)) / 3 * (NEWS_GROUP_W[p.group] || 1), sub: p.sub || "" });
+    ctxData.events.push({ k, t: p.t || Date.now(), title: p.title.slice(0, 160), topics, w, ...(p.bf ? { bf: 1 } : {}), reach: Math.log10(10 + (p.ups || 0)) / 3 * (NEWS_GROUP_W[p.group] || 1), sub: p.sub || "" });
     added++;
   }
   const cutoff = Date.now() - 120 * 86400000;
-  ctxData.events = ctxData.events.filter((e) => e.t > cutoff).sort((a, b) => b.t - a.t).slice(0, 1200);
+  ctxData.events = ctxData.events.filter((e) => e.t > cutoff).sort((a, b) => b.t - a.t).slice(0, 4000);
   if (added) ctxData.lastAdded = Date.now();
   ctxVer++;
   try { localStorage.setItem(CTX_KEY, JSON.stringify(ctxData)); } catch (e) { /* storage full or blocked */ }
@@ -2599,8 +2777,11 @@ function ingestContext(posts) {
 function topicState(id) {
   const now = Date.now(), H = 3600000;
   let bear24 = 0, bull24 = 0, bearPrior = 0, bullPrior = 0;
+  let hist = 0;
   for (const e of ctxData.events) {
     if (!e.topics.includes(id)) continue;
+    hist++;
+    if (e.bf) continue;
     const age = now - e.t;
     if (age <= 24 * H) { if (e.w < 0) bear24++; else bull24++; }
     else if (age <= 120 * H) { if (e.w < 0) bearPrior++; else bullPrior++; }
@@ -2616,7 +2797,7 @@ function topicState(id) {
   else if (bull24 + bullPrior >= 3 && bear24 === 0) state = "lingering-up";
   const dir = state === "escalating" || state === "new" || state === "lingering" ? -1 : state === "quiet" ? 0 : 1;
   const past = BASELINE.filter((b) => b.topics.includes(id)).length;
-  return { state, dir, bear24, bull24, bearPrior, bullPrior, past, weight: (bear24 + bull24) * 2 + (bearPrior + bullPrior) * 0.5 + (state === "escalating" ? 3 : 0) };
+  return { state, dir, bear24, bull24, bearPrior, bullPrior, past, hist, weight: (bear24 + bull24) * 2 + (bearPrior + bullPrior) * 0.5 + (state === "escalating" ? 3 : 0) };
 }
 function stateText(st) {
   return ({
@@ -2678,8 +2859,13 @@ function contextSummary() {
   const key = ctxVer + "|" + Math.floor(now / 60000);
   if (ctxSumCache && key === ctxSumKey) return ctxSumCache;
   const onHot = sig.newsKeys || new Set();
-  let sum = 0;
-  for (const e of ctxData.events) { const age = now - e.t; if (!onHot.has(e.k) && age <= 14 * 86400000) sum += e.w * e.reach * Math.pow(0.5, age / (36 * H)); }
+  let rs = 0, rw = 0, rn = 0, ls = 0, lw = 0, ln = 0;
+  for (const e of ctxData.events) {
+    const age = now - e.t;
+    if (age <= 3 * 86400000) { if (!onHot.has(e.k)) { rs += e.w * e.reach; rw += e.reach; rn++; } }
+    else if (age <= 90 * 86400000) { ls += e.w * e.reach; lw += e.reach; ln++; }
+  }
+  const sum = rn >= 8 && ln >= 30 ? (rs / rw - ls / lw) * 14 / 1.5 : 0;
   const storylines = TOPICS.map((t) => ({ t, st: topicState(t.id) })).filter((x) => x.st.state !== "quiet").sort((a, b) => b.st.weight - a.st.weight);
   ctxSumKey = key;
   return (ctxSumCache = { bias: Math.tanh(sum / 14) * 0.5, storylines, escalating: storylines.filter((x) => x.st.state === "escalating") });
@@ -2689,21 +2875,34 @@ function renderMemory(sym, ctx) {
   const live = ctxData.events.length, baseN = BASELINE.length;
   const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
   const long = sig.rawLong[sym]?.rows;
-  const stamp = [sym, live, ctxData.lastAdded, long?.length || 0, ctx.storylines.map((x) => x.t.id + x.st.state).join(","), Math.floor(Date.now() / 60000)].join("|");
+  const stamp = [sym, live, ctxData.lastAdded, fillBusy, ctxData.filledAt, long?.length || 0, ctx.storylines.map((x) => x.t.id + x.st.state).join(","), Math.floor(Date.now() / 60000)].join("|");
   if (stamp === memShown) return;
   memShown = stamp;
   el.sigMemSum.textContent = `Memory (${baseN + live} events)`;
   const fmtD = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   const lines = [];
   const years = long ? (long.length / 365).toFixed(1) : "0";
-  lines.push(sigItem(0, `Memory is working. Built in: ${baseN} major events from ${fmtD(BASELINE[0].t)} to ${fmtD(BASELINE[baseN - 1].t)}. Saved live: ${live} headlines since ${fmtD(ctxData.started)}${ctxData.lastAdded ? ", last one added " + ago(ctxData.lastAdded) : ", none yet"}. ${long ? `${sym} price history used for reactions: ${years} years.` : `Loading ${sym} price history for reactions…`}`));
+  const filled = ctxData.events.filter((e) => e.bf).length;
+  lines.push(sigItem(0, `Memory is working. Built in: ${baseN} major events from ${fmtD(BASELINE[0].t)} to ${fmtD(BASELINE[baseN - 1].t)}. From the last 3 months of news: ${ctxData.filledAt ? filled + " headlines" : fillBusy ? "loading…" : "not loaded yet" + (sig.fillErr ? " (" + sig.fillErr + ")" : "")}. Saved live: ${live - filled} headlines since ${fmtD(ctxData.started)}${ctxData.lastAdded ? ", last one added " + ago(ctxData.lastAdded) : ", none yet"}. ${long ? `${sym} price history used for reactions: ${years} years.` : `Loading ${sym} price history for reactions…`}`));
   for (const x of ctx.storylines.slice(0, 6)) {
     const sign = x.st.dir < 0 ? -1 : 1;
-    lines.push(sigItem(x.st.dir, `${x.t.name}: ${stateText(x.st)}.`, [`${x.st.past} similar events in the baseline.`, reactionText(reaction(x.t.id, sign, sym), sign, sym)].filter(Boolean).join(" ")));
+    lines.push(sigItem(x.st.dir, `${x.t.name}: ${stateText(x.st)}.`, [`${x.st.hist} headline${x.st.hist === 1 ? "" : "s"} on this story in memory, ${x.st.past} major events in the baseline.`, reactionText(reaction(x.t.id, sign, sym), sign, sym)].filter(Boolean).join(" ")));
   }
   if (!ctx.storylines.length) lines.push(sigItem(0, "No storyline is active right now."));
-  const merged = [...ctxData.events.map((e) => ({ t: e.t, title: e.title, w: e.w, topics: e.topics, live: true })), ...BASELINE].sort((a, b) => b.t - a.t).slice(0, 14);
-  for (const e of merged) lines.push(sigItem(Math.sign(e.w), e.title, `${fmtD(e.t)} · ${e.topics.map((id) => TOPIC_NAME[id]).filter(Boolean).slice(0, 2).join(", ")} · ${e.live ? "live" : "built in"}`));
+  const all = [...ctxData.events.map((e) => ({ t: e.t, title: e.title, w: e.w, topics: e.topics, kind: e.bf ? "from news history" : "live" })), ...BASELINE.map((b) => ({ ...b, kind: "built in" }))].sort((a, b) => b.t - a.t);
+  const row = (e) => sigItem(Math.sign(e.w), e.title, `${fmtD(e.t)} · ${e.topics.map((id) => TOPIC_NAME[id]).filter(Boolean).slice(0, 2).join(", ")} · ${e.kind}`);
+  const wasOpen = new Set([...el.sigMem.querySelectorAll("details[open]")].map((d) => d.dataset.year));
+  const byYear = new Map();
+  for (const e of all) { const y = String(new Date(e.t).getFullYear()); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(e); }
+  for (const [y, list] of byYear) {
+    const li = document.createElement("li"), det = document.createElement("details"), sum = document.createElement("summary"), ul = document.createElement("ul");
+    li.className = "memYear"; det.dataset.year = y; det.open = wasOpen.has(y);
+    sum.textContent = `${y} · ${list.length} events`;
+    ul.className = "sigList";
+    ul.append(...list.slice(0, 200).map(row));
+    if (list.length > 200) ul.append(text("li", "empty", `Showing the newest 200 of ${list.length}.`));
+    det.append(sum, ul); li.append(det); lines.push(li);
+  }
   el.sigMem.replaceChildren(...lines);
 }
 
@@ -2793,7 +2992,7 @@ function updateSignalLog(sym, chart, btc, d, callLabel) {
       const major = sig.news.major && sig.news.major.title === p.title;
       if (Math.abs(p.contrib) < 0.4 && !major) continue;
       const about = p.kinds.map((k) => NEWS_KIND_NAME[k]).filter(Boolean).join(" and ") || "the markets";
-      addLog({ coin: null, dir: Math.sign(p.contrib), url: p.url, text: `"${p.title}"${p.sub ? " (r/" + p.sub + ")" : ""}`,
+      addLog({ coin: null, dir: Math.sign(p.contrib), url: p.url, text: `"${p.title}"${p.src ? " (" + p.src + ")" : p.sub ? " (r/" + p.sub + ")" : ""}`,
         effect: `About ${about}.${p.ctxNote ? " Context: " + p.ctxNote + "." : ""} ${Math.abs(p.contrib) >= 4 ? "Strongly" : Math.abs(p.contrib) >= 1.5 ? "Moderately" : "Mildly"} ${p.contrib < 0 ? "bearish: pushes toward selling" : "bullish: pushes toward buying"}${major ? "; major bad news counts extra and strongly favors selling while you're in profit" : ""}.` + now });
     }
     const old = Date.now() - 4 * 86400000;
@@ -2862,11 +3061,7 @@ function renderSignals() {
 
   // The mood line: trend, fear and greed, news.
   const mood = [text("span", chart.regime > 0 ? "up" : chart.regime < 0 ? "down" : "", chart.regime > 0 ? "Uptrend" : chart.regime < 0 ? "Downtrend" : "No clear trend")];
-  if (sig.fng) {
-    const f = sig.fng.value, b = document.createElement("span");
-    b.append("Fear & greed ", text("span", f >= 55 ? "up" : f <= 45 ? "down" : "", String(f)));
-    mood.push(b);
-  }
+  if (sig.fng) mood.push(document.createTextNode(`Fear & greed ${sig.fng.value}`));
   if (sig.news) mood.push(document.createTextNode(sig.news.major ? "Major bad news" : `News ${sig.news.score > 0.15 ? "positive" : sig.news.score < -0.15 ? "negative" : "mixed"}`));
   const moodNodes = [];
   mood.forEach((n, i) => { if (i) moodNodes.push(document.createTextNode(" · ")); moodNodes.push(n); });
@@ -2893,16 +3088,16 @@ function renderSignals() {
     const sign = x.st.dir < 0 ? -1 : 1, rx = reaction(x.t.id, sign, sym);
     items.push({ v: x.st.dir * (x.st.state === "escalating" ? 0.45 : 0.3), dir: x.st.dir, t: `${x.t.name}: ${stateText(x.st)}.`, stat: [reactionText(rx, sign, sym), "New headlines on this story are weighted by this."].filter(Boolean).join(" ") });
   }
-  if (Math.abs(ctx.bias) > 0.1) items.push({ v: ctx.bias, dir: Math.sign(ctx.bias), t: `The last two weeks of news in memory lean ${ctx.bias > 0 ? "positive" : "negative"} (${sgnS(ctx.bias)} on the signal), even for stories no longer on the hot list.` });
+  if (Math.abs(ctx.bias) > 0.1) items.push({ v: ctx.bias, dir: Math.sign(ctx.bias), t: `The last 3 days of news in memory are ${ctx.bias > 0 ? "better" : "worse"} than usual for the last 3 months (${sgnS(ctx.bias)} on the signal), counting stories that are no longer in the live feeds.` });
   for (const w of d.extraWhy || []) items.push({ v: -0.5, dir: -1, t: `Taking some profit because ${w}.` });
   items.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   el.sigList.replaceChildren(...items.map((x) => sigItem(x.dir, x.t, x.stat)), sigItem(0, chart.context), ...chart.watches.slice(1, 4).map((w) => sigItem(0, "Watch: " + w + ".")));
 
-  el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `${p.sub ? "r/" + p.sub + " · " : ""}${p.est ? "#" + (p.rank + 1) + " on hot" : p.ups.toLocaleString() + " upvotes"}`, p.url)));
+  el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `${p.src ? p.src + " · " : p.sub ? "r/" + p.sub + " · " : ""}${p.src ? "#" + (p.rank + 1) + " in its feed" : p.est ? "#" + (p.rank + 1) + " on hot" : p.ups.toLocaleString() + " upvotes"}`, p.url)));
   el.sigNewsHead.hidden = !(sig.news?.top || []).length;
-  const estNote = (sig.news?.top || []).some((p) => p.est) ? " Reddit's feed has no upvote counts, so hot-list position stands in." : "";
-  const newsNote = sig.newsState === "ok" ? `Headlines come from ${sig.newsVia === "a relay" ? "Reddit, through a relay," : "Reddit"} and are checked every minute.${estNote}`
-    : sig.newsState === "failed" ? `Couldn't reach Reddit${sig.newsErr ? " (" + sig.newsErr + ")" : ""}, so news isn't counted right now.` : "Checking Reddit headlines…";
+  const estNote = (sig.news?.top || []).some((p) => p.est && !p.src) ? " Reddit's feed has no upvote counts, so hot-list position stands in." : "";
+  const newsNote = sig.newsState === "ok" ? `Headlines come from ${(sig.newsSrc || ["Reddit"]).join(", ").replace(/, ([^,]*)$/, " and $1")} and are checked every minute.${estNote}`
+    : sig.newsState === "failed" ? `Couldn't reach any news source${sig.newsErr ? " (" + sig.newsErr + ")" : ""}, so news isn't counted right now.` : "Checking headlines…";
   updateSignalLog(sym, chart, btc, d, el.sigCall.textContent);
   renderMemory(sym, ctx);
   el.sigNote.textContent = `Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
@@ -2932,7 +3127,7 @@ function render() {
   el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
   el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
   el.totalUsd.textContent = usd.format(total);
-  el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
+  el.coinsHeld.textContent = qtyFmt.format(by.XLM?.qty || 0);
   // The fourth tile: the market price of the coin in the most recent buy.
   const latest = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""))[0];
   const sym = latest ? latest.coin : "";
