@@ -232,6 +232,8 @@ details.backup > summary { text-align: center; }
 .sigSub { margin: 0; font-size: 13px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
 .sigSub b { color: var(--ink); font-weight: 600; }
 .sigConf { display: block; margin-top: 2px; font-size: 12px; }
+.sigLine { display: block; }
+.sigZones { white-space: nowrap; font-size: 12px; margin-top: 2px; }
 .sigWatch { margin: 0; font-size: 13px; text-align: center; color: var(--ink); background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
 .cashRow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .cashRow input { width: 130px; font: inherit; font-family: "IBM Plex Mono", monospace; font-size: 14px; color: var(--ink); text-align: right; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
@@ -462,7 +464,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.47</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.48</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1559,7 +1561,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.47";
+const APP_VERSION = "0.8.48";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2341,7 +2343,7 @@ function renderSignals() {
     else if (d.S <= -0.25 && !d.inProfit) why = "Signals lean sell, but not strongly enough to sell at a loss.";
     else why = "Nothing strong either way.";
     const zones = [d.buyZone ? `Buy near ${fmtP(d.buyZone)}` : "", d.trimZone ? `Trim near ${fmtP(d.trimZone)}` : "", d.stop && !(d.buyZone && Math.abs(d.stop - d.buyZone) < chart.atr * 0.3) ? `Stop ${fmtP(d.stop)}` : ""].filter(Boolean).join(" · ");
-    setSig("Hold", "", [plain(why + (zones ? " " + zones + "." : "")), conf]);
+    setSig("Hold", "", [text("span", "sigLine", why), ...(zones ? [text("span", "sigLine sigZones", zones)] : []), conf]);
   }
 
   // The mood line: trend, fear and greed, news.
