@@ -149,6 +149,7 @@ textarea { resize: vertical; min-height: 68px; }
 .btn:active { transform: scale(0.98); }
 .sideToggle { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 .sideToggle button { flex: 0 1 140px; font: inherit; font-size: 15px; font-weight: 600; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; }
+.histToggle { margin: 6px 0 4px; }
 .sideToggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 /* After Tap to talk or Upload fills the form, only Save buy stays green until the buy is saved or cleared. */
 #entry.fromTool #mic, #entry.fromTool #shotBtn, #entry.fromTool .sideToggle button { filter: grayscale(1); opacity: 0.45; }
@@ -429,7 +430,11 @@ details[open] summary { margin-bottom: 12px; }
       </details>
     </div>
     <div class="buysBox" id="buysBox">
-      <h2 id="histHead"><span id="buysSum">Buys</span></h2>
+      <h2 id="histHead">History</h2>
+      <div class="sideToggle histToggle" role="group" aria-label="Show buys or sells">
+        <button type="button" id="histBuy" aria-pressed="true">Buy</button>
+        <button type="button" id="histSell" aria-pressed="false">Sell</button>
+      </div>
       <ul class="trades" id="trades"></ul>
       <details class="moreBuys" id="moreBuys" hidden>
         <summary id="moreSum">Show more</summary>
@@ -488,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.67</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.69</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -522,7 +527,7 @@ const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const pctText = (n) => (n >= 0 ? "+" : "−") + Math.abs(n * 100).toFixed(1) + "%";
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), sideBuy: $("sideBuy"), sideSell: $("sideSell"), previewLabel: $("previewLabel"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), sideBuy: $("sideBuy"), sideSell: $("sideSell"), previewLabel: $("previewLabel"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), histBuy: $("histBuy"), histSell: $("histSell"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
   totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"), unrealUsd: $("unrealUsd"), beLabel: $("beLabel"), breakEven: $("breakEven"),
@@ -1637,7 +1642,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.67";
+const APP_VERSION = "0.8.69";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2266,7 +2271,16 @@ function btcRead(s) {
   const i = s.c.length - 1, up = s.c[i] > s.sma200[i] && s.sma50[i] > s.sma200[i], dn = s.c[i] < s.sma200[i] && s.sma50[i] < s.sma200[i];
   const mom = s.macd[i] > s.macdSig[i] ? 1 : -1;
   const dir = up ? 1 : dn ? -1 : 0;
-  return { dir, score: dir * 0.4 + mom * 0.15, text: `Bitcoin is in ${up ? "an uptrend" : dn ? "a downtrend" : "no clear trend"}, with momentum ${mom > 0 ? "up" : "down"}. Most coins follow it.` };
+  let score = dir * 0.4 + mom * 0.15, lvText = "";
+  // Bitcoin's own ceilings and floors: pressing on a ceiling risks a rejection, sitting on a floor can bounce. Most coins follow either.
+  const price = s.c[i], atr = s.atr[i];
+  const lv = levels(s, pivots(s, 4), price, atr);
+  const fmt = (x) => "$" + Math.round(x).toLocaleString("en-US");
+  const parts = [];
+  if (lv.resistance && lv.resistance.p - price <= atr) { score -= 0.2; parts.push(`Bitcoin is pressing on a ceiling near ${fmt(lv.resistance.p)}, where it has turned back before, so a rejection could pull other coins down`); }
+  if (lv.support && price - lv.support.p <= atr) { score += 0.2; parts.push(`Bitcoin is sitting on a floor near ${fmt(lv.support.p)}, where it has bounced before, so a bounce could lift other coins`); }
+  if (parts.length) lvText = " " + parts.join(". ") + ".";
+  return { dir, score, support: lv.support?.p || null, resistance: lv.resistance?.p || null, text: `Bitcoin is in ${up ? "an uptrend" : dn ? "a downtrend" : "no clear trend"}, with momentum ${mom > 0 ? "up" : "down"}. Most coins follow it.${lvText}` };
 }
 
 // Headlines: words that tend to move markets, weighted. Negative is bearish.
@@ -2320,7 +2334,7 @@ function scoreNews(posts) {
 // Puts it all together: one call (sell some, hold, or buy some) with sizes, a stop and a target.
 function decide(o) {
   // o: { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin }
-  const { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin } = o;
+  const { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin, recentSell, prev } = o;
   let tech = 0, bull = 0, bear = 0;
   for (const r of chart.reads) {
     const v = r.dir * r.str * r.w;
@@ -2369,7 +2383,15 @@ function decide(o) {
   if (!inProfit) sellScore -= 0.15; // Selling at a loss needs a stronger reason.
   const buyStretched = chart.sma20 && price - chart.sma20 > 2 * atr;
 
-  if (qty > 0 && sellScore >= 0.25 && sellScore >= S) {
+  // A sale you just made counts: the bigger the share you sold and the more recent, the stronger the signal has to be to sell more.
+  // A call that is already Sell is also kept a little longer, so a score hovering near the line doesn't flip back and forth.
+  let sellLine = prev === "sell" ? 0.2 : 0.3;
+  if (recentSell && recentSell.hours < 48) {
+    const bump = (1 - recentSell.hours / 48) * Math.min(1, recentSell.frac * 2) * 0.35;
+    sellLine += bump;
+    if (bump > 0.03) out.recentSell = recentSell;
+  }
+  if (qty > 0 && sellScore >= sellLine && sellScore >= S) {
     const pct = Math.max(10, Math.min(50, round5(10 + (sellScore - 0.25) * 80)));
     const sellQty = qty * pct / 100, proceeds = sellQty * price * (1 - fee);
     out.action = "sell"; out.pct = pct; out.qtyOut = sellQty; out.proceeds = proceeds; out.profit = proceeds - avg * sellQty;
@@ -3186,7 +3208,12 @@ function renderSignals() {
   const cash = Math.max(0, cashNow() ?? 0);
   const fee = feeRate();
   const ctx = contextSummary();
-  const d = decide({ chart, btc, fng: sig.fng, news: sig.news, ctx, qty: h.qty, cost: h.cost, cash, fee: fee.rate, coin: sym });
+  // The latest sale of this coin, so the Advisor doesn't tell you to sell more as if you hadn't just sold.
+  const lastSale = trades.filter((t) => t.coin === sym && t.side === "sell").sort((a, b) => (b.at || "").localeCompare(a.at || ""))[0];
+  const recentSell = lastSale ? { hours: Math.max(0, (Date.now() - Date.parse(lastSale.at)) / 3600000), frac: lastSale.qty / (h.qty + lastSale.qty) } : null;
+  sig.prev ??= {};
+  const d = decide({ chart, btc, fng: sig.fng, news: sig.news, ctx, qty: h.qty, cost: h.cost, cash, fee: fee.rate, coin: sym, recentSell, prev: sig.prev[sym] });
+  sig.prev[sym] = d.action;
   lastSigRead = sym;
 
   const lean = d.S >= 0.25 ? "Leans buy" : d.S <= -0.25 ? "Leans sell" : "Neutral";
@@ -3246,6 +3273,7 @@ function renderSignals() {
   if (Math.abs(ctx.bias) > 0.1) items.push({ v: ctx.bias, dir: Math.sign(ctx.bias), t: `The last 3 days of news in memory are ${ctx.bias > 0 ? "better" : "worse"} than usual for the last 3 months (${sgnS(ctx.bias)} on the signal), counting stories that are no longer in the live feeds.` });
   for (const w of d.extraWhy || []) items.push({ v: -0.5, dir: -1, t: `Taking some profit because ${w}.` });
   items.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+  if (d.recentSell) { const r = d.recentSell, ago = r.hours < 1 ? "less than an hour" : r.hours < 48 ? `${Math.round(r.hours)} hours` : `${Math.round(r.hours / 24)} days`; items.push({ v: 0.2, dir: 0, t: `You sold ${Math.round(r.frac * 100)}% of your ${sym} ${ago} ago, so it takes a stronger sell signal than usual to sell more right now.` }); }
   el.sigList.replaceChildren(...items.map((x) => sigItem(x.dir, x.t, x.stat)), sigItem(0, chart.context), ...chart.watches.slice(1, 4).map((w) => sigItem(0, "Watch: " + w + ".")));
 
   el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `${p.src ? p.src + " · " : p.sub ? "r/" + p.sub + " · " : ""}${p.src ? "#" + (p.rank + 1) + " in its feed" : p.est ? "#" + (p.rank + 1) + " on hot" : p.ups.toLocaleString() + " upvotes"}`, p.url)));
@@ -3274,14 +3302,18 @@ function refitBuys() {
   if (wasOpen && rest) el.moreBuys.open = true;
 }
 
+let histSide = "buy";
+el.histBuy.addEventListener("click", () => { histSide = "buy"; render(); });
+el.histSell.addEventListener("click", () => { histSide = "sell"; render(); });
 function render() {
-  const buyCount = trades.filter((t) => t.side !== "sell").length;
-  el.buysSum.textContent = `Buys (${buyCount})`;
+  const buyCount = trades.filter((t) => t.side !== "sell").length, sellCount = trades.length - buyCount;
+  el.histBuy.textContent = `Buy (${buyCount})`; el.histSell.textContent = `Sell (${sellCount})`;
+  el.histBuy.setAttribute("aria-pressed", String(histSide === "buy")); el.histSell.setAttribute("aria-pressed", String(histSide === "sell"));
   const { by, total, realized, sales } = summarize(trades);
   // Realized P/L, with its percent of everything paid in.
   el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
   el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
-  el.totalUsd.textContent = usd.format(total);
+  el.totalUsd.textContent = usd.format(Object.values(by).reduce((sum, h) => sum + h.cost, 0));
   el.coinsHeld.textContent = qtyFmt.format(by.XLM?.qty || 0);
   // The fourth tile: the market price of the coin in the most recent buy.
   const latest = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""))[0];
@@ -3340,8 +3372,8 @@ function render() {
 
   el.trades.replaceChildren();
   el.tradesMore.replaceChildren();
-  const sorted = [...trades].sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""));
-  if (!sorted.length) el.trades.append(text("li", "empty", "Your buys will show here."));
+  const sorted = trades.filter((t) => (t.side === "sell") === (histSide === "sell")).sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""));
+  if (!sorted.length) el.trades.append(text("li", "empty", histSide === "sell" ? "Your sells will show here." : "Your buys will show here."));
   // The newest buys fill the card. The rest open from "Show more".
   const shown = shownInCard();
   lastShown = shown;
