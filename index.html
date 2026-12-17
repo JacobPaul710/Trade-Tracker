@@ -17,19 +17,19 @@
 :root {
   --bg: #F4F5F7; --surface: #FFFFFF; --surface-2: #F0F2F5; --ink: #0E1116; --muted: #697282;
   --line: #E4E7EC; --accent: #6DD303; --accent-ink: #14200A; --accent-soft: #F1FADB;
-  --danger: #B42318; --gain: #067647; --live: #D9572F; color-scheme: light;
+  --danger: #B42318; --gain: #067647; --live: #D9572F; --coinbase: #0052FF; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #090B0E; --surface: #12151A; --surface-2: #1A1E25; --ink: #F1F3F6; --muted: #8A93A2;
     --line: #22272F; --accent: #6DD303; --accent-ink: #0B1400; --accent-soft: #1E2A08;
-    --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; color-scheme: dark;
+    --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; --coinbase: #4D8DFF; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #090B0E; --surface: #12151A; --surface-2: #1A1E25; --ink: #F1F3F6; --muted: #8A93A2;
   --line: #22272F; --accent: #6DD303; --accent-ink: #0B1400; --accent-soft: #1E2A08;
-  --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; color-scheme: dark;
+  --danger: #F87171; --gain: #4ADE80; --live: #FB8A5E; --coinbase: #4D8DFF; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
@@ -117,8 +117,9 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .portSum.gain { color: var(--gain); }
 .portSum.danger { color: var(--danger); }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
-.priceNote { display: flex; align-items: center; gap: 6px; }
+.priceNote { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .cbLogo { width: 14px; height: 14px; flex: 0 0 auto; }
+#mktPrice { color: var(--coinbase); }
 .chartTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chartTools .sizes, .chartTools .indicators, .chartTools .zoom { margin-top: 0; }
 .chartBox svg { width: 100%; height: auto; display: block; }
@@ -265,7 +266,7 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label" id="beLabel">Break-even price</span><strong id="breakEven">Waiting…</strong></div>
       <div class="metric"><span class="label">Buy to match</span><strong id="neededAmt">Waiting…</strong></div>
     </div>
-    <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><svg class="cbLogo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0052FF"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="#FFFFFF"/></svg><span id="priceNoteText"></span></p>
+    <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><svg class="cbLogo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0052FF"/></svg><span id="priceNoteText"></span></p>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -384,7 +385,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.20</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.21</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -433,6 +434,9 @@ let trades = [];   // { id, coin, qty, price, at, side: "sell" for sales, otherw
 let side = "buy";  // the form: buy or sell
 let prices = {};   // symbol -> { price, change }
 let priceNote = "";
+// The status note stays the same between checks. It changes only when a check fails and the last good prices are 30 minutes old.
+const STALE_MS = 30 * 60 * 1000;
+let lastPriceOk = 0;
 
 // What a buy cost in total: amount times price, plus the fee if there was one.
 function buyCost(t) { return t.qty * t.price + (t.fee || 0); }
@@ -1165,8 +1169,10 @@ async function fetchGecko(ids) {
 async function loadPrices(extra = []) {
   const held = [...new Set([...trades.map((t) => t.coin), ...extra])];
   if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNoteText.textContent = priceNote; render(); return; }
-  priceNote = "Getting live prices…";
-  el.priceNoteText.textContent = priceNote;
+  if (!lastPriceOk) {
+    priceNote = "Getting live prices…";
+    el.priceNoteText.textContent = priceNote;
+  }
   const next = {};
   let via = "Coinbase";
   await Promise.all(held.map(async (sym) => {
@@ -1187,7 +1193,7 @@ async function loadPrices(extra = []) {
   const got = Object.keys(next).length;
   if (got) {
     prices = { ...prices, ...next };
-    const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    lastPriceOk = Date.now();
     // Coinbase's own check gets the short note; a CoinGecko fallback still names its source.
     // The note stays the same between checks; it only changes if a check fails.
     priceNote = got === held.length
@@ -1196,9 +1202,16 @@ async function loadPrices(extra = []) {
     el.liveBadge.classList.remove("off");
     el.liveText.textContent = "Live";
   } else {
-    priceNote = "Couldn't update prices. Check your connection. Retrying.";
-    el.liveBadge.classList.add("off");
-    el.liveText.textContent = "Prices off";
+    // A failed check changes nothing shown while the last good prices are still recent.
+    if (!lastPriceOk) {
+      priceNote = "Couldn't update prices. Check your connection. Retrying.";
+      el.liveBadge.classList.add("off");
+      el.liveText.textContent = "Prices off";
+    } else if (Date.now() - lastPriceOk >= STALE_MS) {
+      priceNote = "Prices out of date. Check your connection.";
+      el.liveBadge.classList.add("off");
+      el.liveText.textContent = "Prices off";
+    }
   }
   el.priceNoteText.textContent = priceNote;
   render();
@@ -1327,7 +1340,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.20";
+const APP_VERSION = "0.8.21";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
