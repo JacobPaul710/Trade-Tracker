@@ -387,7 +387,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.23</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.24</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1430,7 +1430,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.23";
+const APP_VERSION = "0.8.24";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1539,7 +1539,7 @@ function render() {
 }
 
 // How many buys fit in the card: seven on a tall screen, five on a shorter one.
-function shownInCard() { return window.matchMedia("(max-height: 960px)").matches ? 5 : 7; }
+function shownInCard() { return window.matchMedia("(max-height: 960px)").matches ? 8 : 7; }
 
 // Redraw the charts and buys list when the window changes size, so they fit the new height.
 let resizeTimer = 0, lastShown = 0;
