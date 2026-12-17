@@ -464,7 +464,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.49</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.50</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1561,7 +1561,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.49";
+const APP_VERSION = "0.8.50";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2205,7 +2205,7 @@ function decide(o) {
   } else {
     out.action = "hold";
     out.waitNews = !!(news?.major && S >= 0.25 && cash > 0);
-    out.stop = qty > 0 ? Math.max(price - 2.5 * atr, sup ? sup - 0.5 * atr : 0) : null;
+    out.stop = Math.max(price - 2.5 * atr, sup ? sup - 0.5 * atr : 0);
     out.buyZone = sup || null; out.trimZone = res || null;
   }
   // How strong the call is: for a sale this includes the profit-taking reasons above.
@@ -2342,7 +2342,7 @@ function renderSignals() {
     else if (d.S <= -0.25 && !(h.qty > 0)) why = `Signals lean sell, and you hold no ${sym}.`;
     else if (d.S <= -0.25 && !d.inProfit) why = "Signals lean sell, but not strongly enough to sell at a loss.";
     else why = "Nothing strong either way.";
-    const zones = [d.buyZone ? `Buy near ${fmtP(d.buyZone)}` : "", d.trimZone ? `Trim near ${fmtP(d.trimZone)}` : "", d.stop && !(d.buyZone && Math.abs(d.stop - d.buyZone) < chart.atr * 0.3) ? `Stop ${fmtP(d.stop)}` : ""].filter(Boolean).join(" · ");
+    const zones = [d.buyZone ? `Buy near ${fmtP(d.buyZone)}` : "", d.trimZone ? `Trim near ${fmtP(d.trimZone)}` : "", d.stop ? `Stop ${fmtP(d.stop)}` : ""].filter(Boolean).join(" · ");
     setSig("Hold", "", [text("span", "sigLine", why), ...(zones ? [text("span", "sigLine sigZones", zones)] : []), conf]);
   }
 
