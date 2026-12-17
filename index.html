@@ -387,7 +387,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.25</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.26</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1437,7 +1437,27 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.25";
+const APP_VERSION = "0.8.26";
+// Checks GitHub once a minute and reloads when a newer version is there.
+// It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
+function userBusy() {
+  const a = document.activeElement;
+  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return true;
+  if (el.mic.classList.contains("on")) return true;
+  if (el.coin.value || el.qty.value || el.price.value || el.fee.value) return true;
+  return staged.length > 0;
+}
+async function checkForNewer() {
+  try {
+    const url = new URL("index.html", location.href);
+    url.searchParams.set("check", Date.now());
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return;
+    const m = (await res.text()).match(/class="verBtn"[^>]*>Version (\d+(?:\.\d+)+)/);
+    if (m && isNewer(APP_VERSION, m[1]) && !userBusy()) location.replace(url);
+  } catch (e) { /* offline or GitHub unreachable: try again next minute */ }
+}
+setInterval(() => { if (!document.hidden && !userBusy()) checkForNewer(); }, 60 * 1000);
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
