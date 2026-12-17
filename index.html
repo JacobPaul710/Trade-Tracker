@@ -329,7 +329,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.7</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.8</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1171,7 +1171,8 @@ function drawPortfolio(bars) {
   const W = 360, H = 260, L = 62, R = 8, T = 10, B = 40;
   const pw = W - L - R, ph = H - T - B;
   const all = bars.flatMap((b) => [b.value, b.cost]);
-  const hi0 = Math.max(0, ...all), lo0 = Math.min(0, ...all);
+  // Fit the scale to the values themselves, not to zero, so changes in value stay visible.
+  const hi0 = Math.max(...all), lo0 = Math.min(...all);
   const pad = (hi0 - lo0 || 1) * 0.08;
   const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
   const y = (v) => T + (hi - v) / span * ph;
@@ -1195,7 +1196,9 @@ function drawPortfolio(bars) {
     inv += i === 0 ? `M${x},${y(b.cost)}` : ` L${x},${y(bars[i - 1].cost)} L${x},${y(b.cost)}`;
   });
   add("path", { d: inv, fill: "none", stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "5 4" });
-  // Market value: a solid line through each day's value.
+  // Market value: a light fill under the line, then a solid line through each day's value.
+  const valuePts = bars.map((b, i) => `${xAt(i)},${y(b.value)}`);
+  add("path", { d: `M${valuePts.join(" L")} L${xAt(bars.length - 1)},${y(lo)} L${xAt(0)},${y(lo)} Z`, fill: "var(--accent)", opacity: 0.15, stroke: "none" });
   add("path", { d: bars.map((b, i) => `${i ? "L" : "M"}${xAt(i)},${y(b.value)}`).join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round" });
   let lastX = -1e9;
   bars.forEach((b, i) => {
@@ -1214,7 +1217,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.7";
+const APP_VERSION = "0.8.8";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
