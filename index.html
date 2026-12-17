@@ -117,6 +117,8 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .portSum.gain { color: var(--gain); }
 .portSum.danger { color: var(--danger); }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
+.chartTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chartTools .sizes, .chartTools .indicators, .chartTools .zoom { margin-top: 0; }
 .chartBox svg { width: 100%; height: auto; display: block; }
 .chartBox text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chartBox text.ytick { font-size: 9px; }
@@ -166,15 +168,27 @@ details.backup > summary { text-align: center; }
 /* Wide screens: three columns, larger type, everything in one view. Phones keep the single column. */
 @media (min-width: 900px) {
   body { font-size: 17px; }
-  .wrap { max-width: 1440px; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; padding-block: 20px 24px; }
+  .wrap { max-width: 1440px; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; padding-block: 12px 16px; }
   .wrap > .header { grid-column: 1 / -1; grid-row: 1; }
   .wrap > p.fine:last-child { grid-column: 1 / -1; grid-row: 5; text-align: center; }
   h1 { font-size: 34px; }
   h2 { font-size: 13px; }
-  .big { font-size: 48px; }
-  .metric strong { font-size: 20px; }
-  .metric { padding: 18px; }
-  .card { padding: 22px; }
+  .big { font-size: 36px; margin-top: 2px; }
+  .metric strong { font-size: 16px; margin-top: 2px; }
+  .metric { padding: 10px 12px; }
+  .card { padding: 16px 18px; }
+  .targets { margin-top: 10px; gap: 6px; }
+  .mic { width: 56px; height: 56px; font-size: 11px; }
+  .micRow { gap: 6px; }
+  .fields { gap: 8px; margin-top: 10px; }
+  .fields input { padding: 9px 12px; }
+  .fields label { gap: 4px; }
+  .preview { margin-top: 8px; padding-top: 8px; }
+  .wrap > section .actions { margin-top: 8px; }
+  .chartTools { gap: 6px; }
+  .chartBox { margin-top: 8px; }
+  .chartBox svg { width: 100%; }
+  .card .buyto { margin-top: 0; }
   .holding { padding: 16px 0; }
   .holding .avg { font-size: 20px; }
   .buyto { font-size: 15px; }
@@ -290,6 +304,7 @@ details[open] summary { margin-bottom: 12px; }
 
   <section class="card" aria-labelledby="chartHead">
     <h2 id="chartHead">XLM Price</h2>
+    <div class="chartTools">
     <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
     <details class="indicators" id="indicators">
       <summary>Indicators</summary>
@@ -301,6 +316,7 @@ details[open] summary { margin-bottom: 12px; }
       <button type="button" id="zoomOutBtn" aria-label="Zoom out">−</button>
       <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
       <button type="button" id="zoomAllBtn">All</button>
+    </div>
     </div>
     <div class="chartBox" id="chartBox"><p class="fine" id="chartNote">Buy a coin to see its chart.</p></div>
   </section>
@@ -329,7 +345,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.9</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.10</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -935,6 +951,12 @@ function indicatorLines(key, closes) {
 const DEFAULT_VISIBLE = 120;
 let chartVisible = DEFAULT_VISIBLE, chartEnd = 0, chartData = null;
 
+// On wide screens a chart fills the width it is given at a fixed height; on phones it keeps its usual shape.
+function chartSize(box, phoneHeight) {
+  const w = box.clientWidth || 360;
+  return w > 600 ? { W: Math.round(w), H: 236 } : { W: 360, H: phoneHeight };
+}
+
 function drawCandles(allCandles, def) {
   const total = allCandles.length;
   const endIdx = total - Math.min(chartEnd, Math.max(0, total - 1));
@@ -946,7 +968,7 @@ function drawCandles(allCandles, def) {
   for (const ind of INDICATORS) if (activeInd[ind.key]) for (const ln of indicatorLines(ind.key, closes)) lines.push({ ...ln, values: ln.values.slice(startIdx, endIdx) });
   // Break-even price: the average entry price of the coin on the chart, as a flat line.
   if (activeInd.be) { const a = avgEntry(chartSym); if (a) lines.push({ values: candles.map(() => a), color: "var(--danger)", dash: "6 4" }); }
-  const W = 360, H = 272, L = 62, R = 8, T = 10, B = 42;
+  const { W, H } = chartSize(el.chartBox, 272), L = 62, R = 8, T = 10, B = 42;
   const pw = W - L - R, ph = H - T - B;
   const extra = lines.flatMap((ln) => ln.values.filter((v) => v !== null));
   const hi0 = Math.max(...candles.map((c) => c.high), ...extra), lo0 = Math.min(...candles.map((c) => c.low), ...extra);
@@ -1168,7 +1190,7 @@ async function loadPortfolio(force) {
 }
 
 function drawPortfolio(bars) {
-  const W = 360, H = 260, L = 62, R = 8, T = 10, B = 40;
+  const { W, H } = chartSize(el.portBox, 260), L = 62, R = 8, T = 10, B = 40;
   const pw = W - L - R, ph = H - T - B;
   const all = bars.flatMap((b) => [b.value, b.cost]);
   // Fit the scale to the values themselves, not to zero, so changes in value stay visible.
@@ -1218,7 +1240,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.9";
+const APP_VERSION = "0.8.10";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1288,7 +1310,7 @@ function render() {
   el.moreSum.textContent = `Show ${rest} more`;
 }
 
-const SHOWN_IN_CARD = 12;
+const SHOWN_IN_CARD = 5;
 
 function tradeRow(t) {
   const li = document.createElement("li");
