@@ -464,7 +464,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.51</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.52</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1561,7 +1561,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.51";
+const APP_VERSION = "0.8.52";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1723,6 +1723,43 @@ function adxA(h, l, c, n = 14) {
   return { adx: wilder(dx, n), pdi: sp.map((x, i) => 100 * x / st[i]), mdi: sm.map((x, i) => 100 * x / st[i]) };
 }
 
+// Average that skips gaps, for lines that start late.
+function smaN(v, n) {
+  const out = new Array(v.length).fill(NaN);
+  for (let i = n - 1; i < v.length; i++) { let q = 0, ok = true; for (let j = i - n + 1; j <= i; j++) { if (!Number.isFinite(v[j])) { ok = false; break; } q += v[j]; } if (ok) out[i] = q / n; }
+  return out;
+}
+// Stochastic RSI: where RSI sits inside its own 14-day range, smoothed. 0 is washed out, 100 is stretched.
+function stochRsiA(rsi, n = 14) {
+  const raw = rsi.map((x, i) => {
+    if (i < n - 1) return NaN;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = i - n + 1; j <= i; j++) { if (!Number.isFinite(rsi[j])) return NaN; hi = Math.max(hi, rsi[j]); lo = Math.min(lo, rsi[j]); }
+    return hi === lo ? 50 : (x - lo) / (hi - lo) * 100;
+  });
+  const k = smaN(raw, 3);
+  return { k, d: smaN(k, 3) };
+}
+// Ichimoku: fast line, slow line, and the cloud (drawn 26 days ahead, so today's cloud was set 26 days ago).
+function ichiA(h, l) {
+  const n = h.length, mid = (i, p) => {
+    if (i < p - 1) return NaN;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = i - p + 1; j <= i; j++) { hi = Math.max(hi, h[j]); lo = Math.min(lo, l[j]); }
+    return (hi + lo) / 2;
+  };
+  const tenkan = [], kijun = [], a = [], b = [], top = [], bot = [];
+  for (let i = 0; i < n; i++) { tenkan[i] = mid(i, 9); kijun[i] = mid(i, 26); a[i] = (tenkan[i] + kijun[i]) / 2; b[i] = mid(i, 52); }
+  for (let i = 0; i < n; i++) { const j = i - 26; top[i] = j >= 0 ? Math.max(a[j], b[j]) : NaN; bot[i] = j >= 0 ? Math.min(a[j], b[j]) : NaN; }
+  return { tenkan, kijun, top, bot };
+}
+// On-balance volume: volume added on up days and taken off on down days.
+function obvA(c, v) {
+  const out = [0];
+  for (let i = 1; i < c.length; i++) out.push(out[i - 1] + (c[i] > c[i - 1] ? v[i] : c[i] < c[i - 1] ? -v[i] : 0));
+  return out;
+}
+
 function sigSeries(rows) {
   const c = rows.map((r) => r.c), h = rows.map((r) => r.h), l = rows.map((r) => r.l), v = rows.map((r) => r.v || 0);
   const sma20 = smaA(c, 20), sma50 = smaA(c, 50), sma200 = smaA(c, 200);
@@ -1733,7 +1770,8 @@ function sigSeries(rows) {
   const bbU = sma20.map((m, i) => m + 2 * sd[i]), bbL = sma20.map((m, i) => m - 2 * sd[i]);
   const bw = sma20.map((m, i) => (bbU[i] - bbL[i]) / m);
   const { adx } = adxA(h, l, c, 14);
-  return { rows, c, h, l, v, sma20, sma50, sma200, macd, macdSig, rsi: rsiA(c, 14), atr: atrA(h, l, c, 14), bbU, bbL, bw, adx, vAvg: smaA(v, 30) };
+  const rsi = rsiA(c, 14);
+  return { stoch: stochRsiA(rsi, 14), ichi: ichiA(h, l), obv: obvA(c, v), rows, c, h, l, v, sma20, sma50, sma200, macd, macdSig, rsi, atr: atrA(h, l, c, 14), bbU, bbL, bw, adx, vAvg: smaA(v, 30) };
 }
 
 // How often a signal was followed by the right move ten days later, over the whole history.
@@ -2023,6 +2061,70 @@ function readChart(s, coin) {
           : `Price is inside the Bollinger Bands, ${pctB > 0.5 ? "in the upper half" : "in the lower half"}.`, extra: dir ? statText(b) : "" });
     }
   }
+  // Stochastic RSI: short-term stretched up or down.
+  {
+    const K = s.stoch.k, D = s.stoch.d;
+    const fire = (i) => (Number.isFinite(K[i]) && Number.isFinite(D[i - 1]) && Number.isFinite(K[i - 1])
+      ? (K[i - 1] <= D[i - 1] && K[i] > D[i] && K[i] < 25 ? 1 : K[i - 1] >= D[i - 1] && K[i] < D[i] && K[i] > 75 ? -1 : 0) : 0);
+    const b = stat(fire), r = recentFire(fire, last, 3), k = K[last];
+    if (Number.isFinite(k)) {
+      let dir = 0, str = 0, t;
+      if (r) { dir = r.dir; str = r.fresh * 0.8; t = `Stochastic RSI turned ${r.dir > 0 ? "up from oversold" : "down from overbought"} (${k.toFixed(0)}). Short-term momentum is flipping.`; }
+      else if (k < 20) { dir = 1; str = 0.45; t = `Stochastic RSI is ${k.toFixed(0)}: oversold in the short term.`; }
+      else if (k > 80) { dir = -1; str = 0.45; t = `Stochastic RSI is ${k.toFixed(0)}: overbought in the short term.`; }
+      else t = `Stochastic RSI is ${k.toFixed(0)}: in the middle of its range.`;
+      if (dir && regime !== 0 && dir !== regime) str *= 0.6;
+      reads.push({ key: "stoch", name: "Stochastic RSI", dir, w: 0.7 * reliab(b), str, stat: b, text: t, extra: dir ? statText(b) : "" });
+    }
+  }
+  // Fibonacci retracement of the biggest move in the last six months.
+  {
+    const W = Math.min(180, last);
+    let hiI = last - W, loI = last - W;
+    for (let i = last - W; i <= last; i++) { if (s.h[i] > s.h[hiI]) hiI = i; if (s.l[i] < s.l[loI]) loI = i; }
+    const hi = s.h[hiI], lo = s.l[loI], range = hi - lo;
+    if (range / price >= 0.15 && price < hi && price > lo) {
+      const upSwing = loI < hiI;
+      const lvls = [0.382, 0.5, 0.618].map((f) => ({ f, p: upSwing ? hi - range * f : lo + range * f }));
+      const near = lvls.find((x) => Math.abs(price - x.p) <= atr * 0.6);
+      if (near) reads.push({ key: "fib", name: "Fibonacci", dir: upSwing ? 1 : -1, w: 0.7, str: near.f === 0.382 ? 0.3 : 0.45, stat: { n: 0 },
+        text: upSwing ? `Price is pulling back to the ${near.f} Fibonacci level (${fmtP(near.p)}) of the climb from ${fmtP(lo)} to ${fmtP(hi)}. Buyers often return around here.`
+          : `Price is bouncing up to the ${near.f} Fibonacci level (${fmtP(near.p)}) of the drop from ${fmtP(hi)} to ${fmtP(lo)}. Sellers often return around here.` });
+      else reads.push({ key: "fib", name: "Fibonacci", dir: 0, w: 0, str: 0, stat: { n: 0 },
+        text: `Fibonacci levels of the ${upSwing ? "climb" : "drop"} from ${fmtP(upSwing ? lo : hi)} to ${fmtP(upSwing ? hi : lo)}: 0.382 at ${fmtP(lvls[0].p)}, 0.5 at ${fmtP(lvls[1].p)}, 0.618 at ${fmtP(lvls[2].p)}.` });
+    }
+  }
+  // Ichimoku cloud.
+  {
+    const top = s.ichi.top[last], bot = s.ichi.bot[last], T = s.ichi.tenkan[last], Kj = s.ichi.kijun[last];
+    if (Number.isFinite(top) && Number.isFinite(T) && Number.isFinite(Kj)) {
+      const fire = (i) => (Number.isFinite(s.ichi.kijun[i - 1]) && Number.isFinite(s.ichi.top[i])
+        ? (s.ichi.tenkan[i - 1] <= s.ichi.kijun[i - 1] && s.ichi.tenkan[i] > s.ichi.kijun[i] ? 1 : s.ichi.tenkan[i - 1] >= s.ichi.kijun[i - 1] && s.ichi.tenkan[i] < s.ichi.kijun[i] ? -1 : 0) : 0);
+      const b = stat(fire), r = recentFire(fire, last, 5);
+      const above = price > top, below = price < bot;
+      let dir = 0, str = 0, t, watch = null;
+      if (above) { dir = 1; str = T > Kj ? 0.8 : 0.3; t = T > Kj ? "Price is above the Ichimoku cloud and the fast line is above the slow line: a clean uptrend." : "Price is above the Ichimoku cloud, but the fast line has dipped under the slow line: the uptrend is pausing."; }
+      else if (below) { dir = -1; str = T < Kj ? 0.8 : 0.3; t = T < Kj ? "Price is below the Ichimoku cloud and the fast line is below the slow line: a clean downtrend." : "Price is below the Ichimoku cloud, but the fast line has moved above the slow line: the downtrend is pausing."; }
+      else { t = `Price is inside the Ichimoku cloud: no clear trend. A close above ${fmtP(top)} or below ${fmtP(bot)} decides it.`; watch = `Ichimoku cloud: a close above ${fmtP(top)} or below ${fmtP(bot)} decides the trend`; }
+      if (r && dir) { str = Math.max(str, 0.5 * r.fresh + 0.3); t += ` The fast line crossed ${r.dir > 0 ? "above" : "below"} the slow line ${r.age === 0 ? "today" : r.age + " day" + (r.age === 1 ? "" : "s") + " ago"}.`; }
+      reads.push({ key: "ichi", name: "Ichimoku cloud", dir, w: 1 * reliab(b), str, stat: b, text: t, extra: dir ? statText(b) : "", watch });
+    }
+  }
+  // On-balance volume: is the volume backing the price move, or going the other way?
+  if (s.vAvg[last] > 0 && last > 25) {
+    const o = s.obv, oSma = smaN(o, 20), pc = c[last] / c[last - 20] - 1, oc = o[last] - o[last - 20], thr = s.vAvg[last] * 3;
+    let dir = 0, str = 0, t;
+    if (pc < -0.03 && oc > thr) { dir = 1; str = 0.6; t = "Price fell over the last 20 days, but more volume traded on up days than down days: big buyers may be quietly accumulating."; }
+    else if (pc > 0.03 && oc < -thr) { dir = -1; str = 0.6; t = "Price rose over the last 20 days, but more volume traded on down days than up days: big sellers may be quietly leaving."; }
+    else if (o[last] > oSma[last] && oc > thr) { dir = 1; str = 0.3; t = "Volume is backing the buyers: more volume on up days than down days over the last 20 days."; }
+    else if (o[last] < oSma[last] && oc < -thr) { dir = -1; str = 0.3; t = "Volume is backing the sellers: more volume on down days than up days over the last 20 days."; }
+    else t = "Volume is balanced between up days and down days.";
+    reads.push({ key: "obv", name: "On-balance volume", dir, w: 0.8, str, stat: { n: 0 }, text: t });
+  }
+  // Volatility: how far this coin normally moves in a day. The stops are built from it.
+  reads.push({ key: "atr", name: "Volatility", dir: 0, w: 0, str: 0, stat: { n: 0 },
+    text: `${coin} normally moves about ${(atr / price * 100).toFixed(1)}% a day (average true range ${fmtP(atr)}). The stop and target distances are built from this.` });
+
   // Breakouts: a new 20-day high or low, checked against volume.
   const vNow = (s.v[last] + s.v[last - 1] + s.v[last - 2]) / 3, vRatio = s.vAvg[last - 3] ? vNow / s.vAvg[last - 3] : 1;
   {
@@ -2180,7 +2282,7 @@ function decide(o) {
   const sellWhy = [];
   if (inProfit && chart.rsi > 70) { sellScore += 0.2; sellWhy.push("price is overbought while you're in profit"); }
   if (inProfit && res && res - price <= atr) { sellScore += 0.15; sellWhy.push("price is at resistance while you're in profit"); }
-  if (inProfit && news?.major) { sellScore += 0.35; sellWhy.push("major bad news while you're in profit"); }
+  if (inProfit && news?.major) { sellScore = Math.max(sellScore + 0.35, 0.65); sellWhy.push("major bad news while you're in profit"); }
   if (!inProfit) sellScore -= 0.15; // Selling at a loss needs a stronger reason.
   const buyStretched = chart.sma20 && price - chart.sma20 > 2 * atr;
 
@@ -2221,7 +2323,7 @@ const NEWS_GROUPS = {
   markets: ["stocks", "StockMarket", "investing", "economics", "Economy"],
   news: ["news", "worldnews", "politics"],
 };
-const sig = { candles: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
+const sig = { candles: {}, raw: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
 
 async function redditHot(subs, group) {
   const list = subs.join("+");
@@ -2259,15 +2361,48 @@ async function loadFearGreed() {
     sig.fngAt = Date.now();
   } catch (e) { /* counted without it */ }
 }
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+// Daily candles, one page at a time with retries, so a busy moment at Coinbase can't leave the card empty.
+// Once loaded, later checks only fetch the newest few days.
+async function sigDaily(sym, days) {
+  const have = sig.raw[sym];
+  const page = async (from, to) => {
+    for (let a = 0; a < 4; a++) {
+      try { return await coinbaseCandles(sym, 86400, from, to); } catch (e) { await sleepMs(600 * (a + 1)); }
+    }
+    throw new Error("daily candles");
+  };
+  const nowSec = Date.now() / 1000;
+  if (have && !have.partial) {
+    try { have.rows = mergeRows(have.rows, await page(nowSec - 10 * 86400, nowSec)); } catch (e) { /* keep what we have */ }
+    return have.rows;
+  }
+  let rows = [], end = nowSec, got = 0, partial = false;
+  const need = days;
+  while (got < need) {
+    const from = end - 300 * 86400;
+    let part;
+    try { part = await page(from, end); } catch (e) { if (!rows.length) throw e; partial = true; break; }
+    if (!part.length) break;
+    rows = mergeRows(rows, part); got += part.length; end = from;
+    if (part.length < 300) break;
+    await sleepMs(300);
+  }
+  if (!rows.length) throw new Error("no daily candles");
+  sig.raw[sym] = { rows, partial };
+  return rows;
+}
+let sigRetry = 0;
 async function loadSignalData(force) {
   const sym = chartSym;
   if (!sym || sig.loading) return;
   sig.loading = true;
   try {
-    const jobs = [fetchCandles(sym, { base: 86400, days: 730 }, force).then((raw) => { sig.candles[sym] = raw; }, () => { if (!sig.candles[sym]) sig.candles[sym] = null; })];
-    if (sym !== "BTC") jobs.push(fetchCandles("BTC", { base: 86400, days: 400 }, force).then((raw) => { sig.candles.BTC = raw; }, () => {}));
-    if (Date.now() - sig.fngAt > 30 * 60000) jobs.push(loadFearGreed());
-    await Promise.all(jobs);
+    try { sig.candles[sym] = await sigDaily(sym, 730); sigRetry = 0; }
+    catch (e) { if (!sig.candles[sym]) sig.candles[sym] = null; if (sigRetry++ < 4) setTimeout(() => loadSignalData(true), 8000); }
+    renderSignals();
+    if (sym !== "BTC") { try { sig.candles.BTC = await sigDaily("BTC", 400); } catch (e) { /* counted without Bitcoin */ } }
+    if (Date.now() - sig.fngAt > 30 * 60000) await loadFearGreed();
   } finally { sig.loading = false; }
   renderSignals();
   if (Date.now() - sig.newsAt > 10 * 60000) loadNews(sym);
@@ -2314,7 +2449,8 @@ function renderSignals() {
   if (!sym) { setSig("Add a buy to get a signal.", "", null); el.sigMood.textContent = ""; el.sigWatch.hidden = true; return done(); }
   const raw = sig.candles[sym];
   if (raw === undefined) { if (!lastSigRead || lastSigRead !== sym) setSig("Reading the chart…", "", null); return done(); }
-  if (!raw || raw.length < 60) { setSig(`Not enough chart history for ${sym}.`, "", null); return done(); }
+  if (raw === null) { setSig(`Couldn't load the chart for ${sym}. Trying again…`, "", null); el.sigMood.textContent = ""; el.sigWatch.hidden = true; return done(); }
+  if (raw.length < 60) { setSig(`Not enough chart history for ${sym}.`, "", null); return done(); }
   const live = prices[sym]?.price;
   const chart = readChart(sigSeries(dailyRows(raw, live)), sym);
   const btc = sym !== "BTC" && sig.candles.BTC ? btcRead(sigSeries(dailyRows(sig.candles.BTC, prices.BTC?.price))) : null;
