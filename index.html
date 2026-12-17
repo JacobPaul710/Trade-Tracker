@@ -247,6 +247,12 @@ details.backup > summary { text-align: center; }
 .sigList a { color: var(--ink); }
 .sigH3 { margin: 10px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .sig .fine { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+/* On a phone the Buys card (signal on top) sits right under Total invested, ahead of Add a buy. */
+@media (max-width: 899px) {
+  .wrap > .header { order: -3; }
+  .wrap > section[aria-labelledby="totalsHead"] { order: -2; }
+  .wrap > section[aria-labelledby="histHead"] { order: -1; }
+}
 .divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
 details summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
@@ -456,7 +462,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.46</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.47</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1553,7 +1559,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.46";
+const APP_VERSION = "0.8.47";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
