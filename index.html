@@ -248,6 +248,9 @@ details.backup > summary { text-align: center; }
 .sigList .arr.flat { color: var(--muted); }
 .sigList .stat { display: block; color: var(--muted); font-size: 12px; }
 .sigList a { color: var(--ink); }
+.sigLogBox { margin-top: 10px; }
+.sigLogBox > summary { text-align: center; color: var(--accent); font-size: 14px; }
+.sigLogBox[open] > summary { margin-bottom: 6px; }
 .sigH3 { margin: 10px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .sig .fine { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
 /* On a phone the Buys card (signal on top) sits right under Total invested, ahead of Add a buy. */
@@ -404,6 +407,10 @@ details[open] summary { margin-bottom: 12px; }
         <h3 class="sigH3" id="sigNewsHead" hidden>Headlines behind the news read</h3>
         <ul class="sigList" id="sigNews"></ul>
         <p class="fine" id="sigNote"></p>
+        <details class="sigLogBox" id="sigLogBox">
+          <summary id="sigLogSum">Log</summary>
+          <ul class="sigList" id="sigLog"></ul>
+        </details>
       </details>
     </div>
     <div class="buysBox" id="buysBox">
@@ -465,7 +472,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.54</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.55</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -509,7 +516,7 @@ const el = {
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
   bkForget: $("bkForget"), bkState: $("bkState"),
   sigCoin: $("sigCoin"), sigMood: $("sigMood"), sigCall: $("sigCall"), sigSub: $("sigSub"), sigWatch: $("sigWatch"), cash: $("cash"),
-  sigList: $("sigList"), sigNews: $("sigNews"), sigNewsHead: $("sigNewsHead"), sigNote: $("sigNote"), sigWhyBox: $("sigWhyBox"), buysBox: $("buysBox")
+  sigList: $("sigList"), sigNews: $("sigNews"), sigNewsHead: $("sigNewsHead"), sigNote: $("sigNote"), sigLog: $("sigLog"), sigLogSum: $("sigLogSum"), sigWhyBox: $("sigWhyBox"), buysBox: $("buysBox")
 };
 
 let trades = [];   // { id, coin, qty, price, at, side: "sell" for sales, otherwise a buy }
@@ -1562,7 +1569,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.54";
+const APP_VERSION = "0.8.55";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2232,7 +2239,7 @@ function scoreNews(posts) {
     const contrib = w * reach * (NEWS_GROUP_W[p.group] || 1);
     raw += contrib;
     if (kinds.has("econ")) econRaw += contrib;
-    const item = { ...p, w, contrib };
+    const item = { ...p, w, contrib, kinds: [...kinds] };
     scored.push(item);
     if (w <= -3 && (p.ups || 0) >= (p.group === "news" ? 5000 : 500) && (!major || contrib < major.contrib)) major = item;
   }
@@ -2360,7 +2367,7 @@ function parseRedditFeed(xml, group) {
 async function redditHot(subs, group, errs) {
   const list = subs.join("+");
   const jsonUrl = `https://www.reddit.com/r/${list}/hot.json?limit=40&raw_json=1`;
-  const jt = await fetchText(jsonUrl, "reddit json", errs);
+  const jt = sig.route ? null : await fetchText(jsonUrl, "reddit json", errs);
   if (jt) {
     try {
       const now = Date.now() / 1000;
@@ -2445,10 +2452,10 @@ async function loadSignalData(force) {
     catch (e) { if (!sig.candles[sym]) sig.candles[sym] = null; if (sigRetry++ < 4) setTimeout(() => loadSignalData(true), 8000); }
     renderSignals();
     if (sym !== "BTC") { try { sig.candles.BTC = await sigDaily("BTC", 400); } catch (e) { /* counted without Bitcoin */ } }
-    if (Date.now() - sig.fngAt > 30 * 60000) await loadFearGreed();
+    if (Date.now() - sig.fngAt > 4.5 * 60000) await loadFearGreed();
   } finally { sig.loading = false; }
   renderSignals();
-  if (Date.now() - sig.newsAt > 10 * 60000) loadNews(sym);
+  if (Date.now() - sig.newsAt > 50 * 1000) loadNews(sym);
 }
 
 function dailyRows(raw, live) {
@@ -2482,6 +2489,101 @@ function setSig(call, cls, sub) {
 }
 const bold = (s) => text("b", "", s);
 const plain = (s) => document.createTextNode(s);
+
+// ---- Context log: what came in, what it affects, and how --------------------------
+// Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
+const LOG_KEY = "costbasis.signalog.v1";
+let sigLogData = (() => {
+  try { const x = JSON.parse(localStorage.getItem(LOG_KEY) || "null"); if (x && Array.isArray(x.log)) return { log: x.log, snap: x.snap || {}, seenNews: x.seenNews || {} }; } catch (e) { /* start fresh */ }
+  return { log: [], snap: {}, seenNews: {} };
+})();
+const logPend = {};
+let logShown = "";
+const sgnS = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
+const fngBand = (f) => (f <= 20 ? "extreme fear" : f <= 35 ? "fear" : f >= 80 ? "extreme greed" : f >= 65 ? "greed" : "neutral");
+const fngPush = (f) => (f <= 20 ? 0.5 : f <= 35 ? 0.2 : f >= 80 ? -0.5 : f >= 65 ? -0.2 : 0);
+const NEWS_KIND_NAME = { geo: "world events and politics", econ: "the economy (inflation, rates, jobs)", crypto: "crypto", mkt: "the markets" };
+function settled(id, cur, prev) {
+  if (cur === prev) { delete logPend[id]; return false; }
+  const p = logPend[id];
+  if (p && p.v === cur) p.n++; else logPend[id] = { v: cur, n: 1 };
+  return logPend[id].n >= 3;
+}
+function addLog(e) {
+  const L = sigLogData;
+  L.log.unshift({ t: Date.now(), ...e });
+  const cutoff = Date.now() - 30 * 86400000;
+  L.log = L.log.filter((x) => x.t > cutoff).slice(0, 150);
+}
+function renderSigLog() {
+  const L = sigLogData.log;
+  const stamp = L.length + ":" + (L[0]?.t || 0);
+  if (stamp === logShown) return;
+  logShown = stamp;
+  el.sigLogSum.textContent = L.length ? `Log (${L.length})` : "Log";
+  const fmt = (t) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  el.sigLog.replaceChildren(...L.slice(0, 40).map((e) => sigItem(e.dir || 0, e.text, `${fmt(e.t)}${e.coin ? " · " + e.coin : ""} · ${e.effect}`, e.url)));
+  if (!L.length) el.sigLog.append(text("li", "empty", "Changes will be logged here as they come in."));
+}
+function updateSignalLog(sym, chart, btc, d, callLabel) {
+  const L = sigLogData;
+  let dirty = false;
+  const isNew = !L.snap[sym];
+  const snap = (L.snap[sym] ??= { reads: {}, btc: null, fng: null, call: null });
+  const now = ` Signal now ${sgnS(d.S)}.`;
+  if (isNew) { addLog({ coin: sym, text: `Started tracking ${sym}: ${callLabel}.`, effect: `Signal ${sgnS(d.S)}; ${d.bull} bullish, ${d.bear} bearish.` }); dirty = true; }
+  // Each method: logged when its lean flips (buy, sell, or neutral) and stays that way.
+  for (const r of chart.reads) {
+    if (!r.w && !r.dir) continue;
+    const v = r.dir * r.str * r.w, prev = snap.reads[r.key];
+    if (!prev) { snap.reads[r.key] = { dir: r.dir, v }; dirty = true; continue; }
+    if (settled(sym + "|r|" + r.key, r.dir, prev.dir)) {
+      if (Math.abs(v) >= 0.15 || Math.abs(prev.v) >= 0.15) {
+        addLog({ coin: sym, dir: r.dir, text: `${r.name}: ${r.text}`,
+          effect: (r.dir ? `Leans ${r.dir > 0 ? "buy" : "sell"} (${sgnS(v)} on the signal).` : `No longer leans either way (was ${sgnS(prev.v)}).`) + now });
+      }
+      snap.reads[r.key] = { dir: r.dir, v }; dirty = true;
+    }
+  }
+  if (btc) {
+    if (snap.btc === null || snap.btc === undefined) { snap.btc = btc.dir; dirty = true; }
+    else if (settled(sym + "|btc", btc.dir, snap.btc)) {
+      addLog({ coin: sym, dir: btc.dir, text: btc.text, effect: `Bitcoin leads most coins: ${btc.dir > 0 ? "leans buy" : btc.dir < 0 ? "leans sell" : "no clear lean"} (${sgnS(btc.score)}).` + now });
+      snap.btc = btc.dir; dirty = true;
+    }
+  }
+  if (sig.fng) {
+    const band = fngBand(sig.fng.value);
+    if (!snap.fng) { snap.fng = band; dirty = true; }
+    else if (settled(sym + "|fng", band, snap.fng)) {
+      const v = fngPush(sig.fng.value);
+      addLog({ coin: sym, dir: Math.sign(v), text: `Fear & greed moved to ${band} (${sig.fng.value}).`,
+        effect: (v ? `${v > 0 ? "Leans buy" : "Leans sell"} (${sgnS(v)}): ${v > 0 ? "fear has often been a buying chance" : "greed has often come before pullbacks"}.` : "No lean either way.") + now });
+      snap.fng = band; dirty = true;
+    }
+  }
+  if (snap.call === null || snap.call === undefined) { snap.call = d.action; snap.callLabel = callLabel; dirty = true; }
+  else if (settled(sym + "|call", d.action, snap.call)) {
+    addLog({ coin: sym, dir: d.action === "buy" ? 1 : d.action === "sell" ? -1 : 0, text: `Call changed from "${snap.callLabel || snap.call}" to "${callLabel}".`, effect: `Signal ${sgnS(d.S)}; ${d.bull} bullish, ${d.bear} bearish.` });
+    snap.call = d.action; snap.callLabel = callLabel; dirty = true;
+  }
+  // Headlines, logged once each, with what they are about and which way they push.
+  if (sig.news) {
+    for (const p of sig.news.top) {
+      if (L.seenNews[p.title]) continue;
+      L.seenNews[p.title] = Date.now(); dirty = true;
+      const major = sig.news.major && sig.news.major.title === p.title;
+      if (Math.abs(p.contrib) < 0.4 && !major) continue;
+      const about = p.kinds.map((k) => NEWS_KIND_NAME[k]).filter(Boolean).join(" and ") || "the markets";
+      addLog({ coin: null, dir: Math.sign(p.contrib), url: p.url, text: `"${p.title}"${p.sub ? " (r/" + p.sub + ")" : ""}`,
+        effect: `About ${about}. ${Math.abs(p.contrib) >= 4 ? "Strongly" : Math.abs(p.contrib) >= 1.5 ? "Moderately" : "Mildly"} ${p.contrib < 0 ? "bearish: pushes toward selling" : "bullish: pushes toward buying"}${major ? "; major bad news counts extra and strongly favors selling while you're in profit" : ""}.` + now });
+    }
+    const old = Date.now() - 4 * 86400000;
+    for (const k of Object.keys(L.seenNews)) if (L.seenNews[k] < old) delete L.seenNews[k];
+  }
+  if (dirty) { try { localStorage.setItem(LOG_KEY, JSON.stringify(L)); } catch (e) { /* storage full or blocked */ } }
+  renderSigLog();
+}
 
 let lastSigRead = null;
 function renderSignals() {
@@ -2558,8 +2660,9 @@ function renderSignals() {
   el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `${p.sub ? "r/" + p.sub + " · " : ""}${p.est ? "#" + (p.rank + 1) + " on hot" : p.ups.toLocaleString() + " upvotes"}`, p.url)));
   el.sigNewsHead.hidden = !(sig.news?.top || []).length;
   const estNote = (sig.news?.top || []).some((p) => p.est) ? " Reddit's feed has no upvote counts, so hot-list position stands in." : "";
-  const newsNote = sig.newsState === "ok" ? `Headlines come from ${sig.newsVia === "a relay" ? "Reddit, through a relay," : "Reddit"} and are checked every 10 minutes.${estNote}`
+  const newsNote = sig.newsState === "ok" ? `Headlines come from ${sig.newsVia === "a relay" ? "Reddit, through a relay," : "Reddit"} and are checked every minute.${estNote}`
     : sig.newsState === "failed" ? `Couldn't reach Reddit${sig.newsErr ? " (" + sig.newsErr + ")" : ""}, so news isn't counted right now.` : "Checking Reddit headlines…";
+  updateSignalLog(sym, chart, btc, d, el.sigCall.textContent);
   el.sigNote.textContent = `Fees are counted at ${(fee.rate * 100).toFixed(2)}%${fee.assumed ? " (assumed, since none of your trades have a fee)" : ", your usual rate"}. ${newsNote}`;
   done();
 }
