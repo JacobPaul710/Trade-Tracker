@@ -156,12 +156,16 @@ textarea { resize: vertical; min-height: 68px; }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .status { margin: 0; font-size: 14px; color: var(--muted); min-height: 1.4em; }
 .trades { list-style: none; margin: 8px 0 0; padding: 0; }
-.trade { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+.trade { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; touch-action: pan-y; gap: 2px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
 .trade:first-child { border-top: 0; }
 .trade .what { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: anywhere; }
 .trade .when { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; grid-column: 2; grid-row: 1; }
-.trade .del { grid-column: 3; grid-row: 1; justify-self: end; font: inherit; font-size: 12px; font-weight: 500; color: var(--danger); background: none; border: 0; padding: 4px 0; cursor: pointer; }
+.trade .del { grid-column: 3; grid-row: 1; justify-self: center; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--danger); opacity: 0; cursor: pointer; transition: opacity 0.15s, background 0.15s; }
+/* The trash can shows on hover with a mouse, or after the row is swiped left. */
+@media (hover: hover) { .trade:hover .del { opacity: 1; } }
+.trade.open .del, .trade .del:focus-visible { opacity: 1; }
+.trade .del.armed { background: var(--danger); color: #fff; opacity: 1; }
 .empty { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
 details.moreBuys > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; padding: 4px 0; text-align: center; position: relative; }
 details.moreBuys > summary::-webkit-details-marker { display: none; }
@@ -396,7 +400,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.37</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.38</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -858,7 +862,7 @@ el.sideBuy.addEventListener("click", () => setSide("buy"));
 el.sideSell.addEventListener("click", () => setSide("sell"));
 
 function removeTrade(id, btn) {
-  if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "Tap again to delete"; return; }
+  if (!btn.classList.contains("armed")) { btn.classList.add("armed"); btn.setAttribute("aria-label", "Tap again to delete"); return; }
   trades = trades.filter((t) => t.id !== id);
   // Remember the delete, so a copy of this buy on GitHub from another device doesn't bring it back.
   const dead = readDeleted();
@@ -866,6 +870,27 @@ function removeTrade(id, btn) {
   saveDeleted(dead);
   changed();
 }
+
+// Swipe a buy left to show its trash can (a mouse drag works too). Swipe right to hide it.
+(function swipeRows() {
+  const list = document.getElementById("trades");
+  let row = null, x0 = 0, dx = 0;
+  list.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".del")) return;
+    row = e.target.closest("li.trade");
+    x0 = e.clientX; dx = 0;
+  });
+  list.addEventListener("pointermove", (e) => { if (row) dx = e.clientX - x0; });
+  list.addEventListener("pointerup", () => {
+    if (!row) return;
+    if (dx < -40) {
+      document.querySelectorAll("li.trade.open").forEach((r) => { if (r !== row) r.classList.remove("open"); });
+      row.classList.add("open");
+    } else if (dx > 40) row.classList.remove("open");
+    row = null;
+  });
+  list.addEventListener("pointercancel", () => { row = null; });
+})();
 
 // ---- Voice (built into most phone browsers) ----------------------------------
 function setupVoice() {
@@ -1453,7 +1478,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.37";
+const APP_VERSION = "0.8.38";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1499,8 +1524,8 @@ el.verBtn.addEventListener("click", async () => {
       setTimeout(() => location.replace(url), 800);
     } else {
       el.verState.textContent = `You have the latest version (${APP_VERSION}).`;
-      // The message clears itself after 3 seconds, like most app notices.
-      verTimer = setTimeout(() => { el.verState.hidden = true; }, 3000);
+      // The message clears itself after 2.5 seconds, like most app notices.
+      verTimer = setTimeout(() => { el.verState.hidden = true; }, 2500);
     }
   } catch (e) {
     el.verState.textContent = "Couldn't reach GitHub. Check your connection.";
@@ -1620,8 +1645,11 @@ function tradeRow(t, sales = {}) {
       text("div", "when", t.fee ? `${when} · fee ${usdPrecise.format(t.fee)}` : when));
     li.append(left, text("div", "cost", usdPrecise.format(buyCost(t))));
   }
-  const del = text("button", "del", "Delete");
+  const del = document.createElement("button");
+  del.className = "del";
   del.type = "button";
+  del.setAttribute("aria-label", "Delete buy");
+  del.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>';
   del.addEventListener("click", () => removeTrade(t.id, del));
   li.append(del);
   return li;
