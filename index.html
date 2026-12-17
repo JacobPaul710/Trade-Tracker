@@ -399,7 +399,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.40</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.42</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1477,7 +1477,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.40";
+const APP_VERSION = "0.8.42";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1857,10 +1857,12 @@ if (trades.length) loadPrices();
     started = true;
     // Blobs move on a grid with the screen's shape, so they are round. The picture is drawn at half the screen resolution.
     const H = 60, W = Math.round(H * window.innerWidth / window.innerHeight);
-    const PW = Math.round(window.innerWidth / 2), PH = Math.round(window.innerHeight / 2);
-    canvas.width = PW; canvas.height = PH;
+    // Each blob is drawn as a soft-edged circle at the screen's own pixel density, so the edges stay smooth.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(window.innerWidth * dpr); canvas.height = Math.round(window.innerHeight * dpr);
     const ctx = canvas.getContext("2d");
-    const img = ctx.createImageData(PW, PH);
+    const cell = canvas.height / H;
+    const rgba = (a) => `rgba(${GREEN[0]}, ${GREEN[1]}, ${GREEN[2]}, ${a})`;
     const rnd = (a, b) => a + Math.random() * (b - a);
     const M = Math.min(W, H);
     const sizes = Array.from({ length: 12 }, (_, i) => (RMIN + (RMAX - RMIN) * i / 11) * M);
@@ -1891,12 +1893,16 @@ if (trades.length) loadPrices();
       }
     }
 
-    function step() {
-      if (document.hidden || !wide.matches) { setTimeout(step, 500); return; }
+    // Physics runs at a fixed 20 steps a second, so speeds stay as tuned. The picture is drawn every screen frame,
+    // between the last two steps, so the motion is smooth at the screen's refresh rate.
+    const STEP = 50;
+    let last = performance.now(), acc = 0;
+    function physics() {
       frames++;
       if (frames % 200 === 1) target = MIN_T + Math.floor(Math.random() * (MAX_T - MIN_T + 1));
       if (blobs.length < target && Math.random() < SPAWN) blobs.push(make(pick(), H + sizes[0]));
       for (const b of blobs) {
+        b.px = b.x; b.py = b.y;
         // A rising blob cools once it passes the top, then sinks.
         if (b.hot && b.y < -b.r * 0.3) b.hot = false;
         b.vy += b.hot ? -BUOY : BUOY;
@@ -1912,23 +1918,30 @@ if (trades.length) loadPrices();
       // Blobs that sink off the bottom are gone for good.
       blobs = blobs.filter((b) => b.hot || b.y < H + b.r);
       bounce();
-      const d = img.data;
-      for (let y = 0; y < PH; y++) {
-        for (let x = 0; x < PW; x++) {
-          const gx = (x + 0.5) * W / PW, gy = (y + 0.5) * H / PH;
-          let f = 0;
-          for (const b of blobs) { const dx = gx - b.x, dy = gy - b.y; f += (b.r * b.r) / (dx * dx + dy * dy + 1); }
-          const i = (y * PW + x) * 4;
-          d[i] = GREEN[0]; d[i + 1] = GREEN[1]; d[i + 2] = GREEN[2];
-          // Soft one-pixel edge, not a glow.
-          const a = f >= 1 ? 1 : f > 0.8 ? (f - 0.8) / 0.2 : 0;
-          d[i + 3] = a * 255 * ALPHA;
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-      setTimeout(step, 50);
     }
-    step();
+    function draw(t) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const b of blobs) {
+        const px = b.px ?? b.x, py = b.py ?? b.y;
+        const x = px + (b.x - px) * t, y = py + (b.y - py) * t;
+        const cx = x * cell, cy = y * cell, R = b.r * cell;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+        g.addColorStop(0, rgba(ALPHA));
+        g.addColorStop(0.72, rgba(ALPHA));
+        g.addColorStop(0.88, rgba(ALPHA * 0.45));
+        g.addColorStop(1, rgba(0));
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (document.hidden || !wide.matches) { last = now; acc = 0; return; }
+      acc += Math.min(now - last, 100); last = now;
+      while (acc >= STEP) { physics(); acc -= STEP; }
+      draw(acc / STEP);
+    }
+    requestAnimationFrame(frame);
   }
   if (wide.matches) start();
   wide.addEventListener("change", () => { if (wide.matches) start(); });
