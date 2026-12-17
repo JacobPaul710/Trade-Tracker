@@ -396,7 +396,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.35</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.36</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1453,7 +1453,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.35";
+const APP_VERSION = "0.8.36";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1824,9 +1824,11 @@ if (trades.length) loadPrices();
   function start() {
     if (started) return;
     started = true;
-    canvas.width = W; canvas.height = H;
+    // Blobs move on the small W x H grid; the picture is drawn at S times that resolution so edges are not blocky.
+    const S = 3;
+    canvas.width = W * S; canvas.height = H * S;
     const ctx = canvas.getContext("2d");
-    const img = ctx.createImageData(W, H);
+    const img = ctx.createImageData(W * S, H * S);
     const rnd = (a, b) => a + Math.random() * (b - a);
     const M = Math.min(W, H);
     const sizes = Array.from({ length: 12 }, (_, i) => (RMIN + (RMAX - RMIN) * i / 11) * M);
@@ -1879,11 +1881,12 @@ if (trades.length) loadPrices();
       blobs = blobs.filter((b) => b.hot || b.y < H + b.r);
       bounce();
       const d = img.data;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
+      for (let y = 0; y < H * S; y++) {
+        for (let x = 0; x < W * S; x++) {
+          const gx = (x + 0.5) / S, gy = (y + 0.5) / S;
           let f = 0;
-          for (const b of blobs) { const dx = x - b.x, dy = y - b.y; f += (b.r * b.r) / (dx * dx + dy * dy + 1); }
-          const i = (y * W + x) * 4;
+          for (const b of blobs) { const dx = gx - b.x, dy = gy - b.y; f += (b.r * b.r) / (dx * dx + dy * dy + 1); }
+          const i = (y * W * S + x) * 4;
           d[i] = GREEN[0]; d[i + 1] = GREEN[1]; d[i + 2] = GREEN[2];
           d[i + 3] = f >= 1.0 ? 255 * ALPHA : 0;
         }
