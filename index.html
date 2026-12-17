@@ -118,6 +118,8 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .portSum.gain { color: var(--gain); }
 .portSum.danger { color: var(--danger); }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
+.priceNote { display: flex; align-items: center; gap: 6px; }
+.cbLogo { width: 14px; height: 14px; flex: 0 0 auto; }
 .chartTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chartTools .sizes, .chartTools .indicators, .chartTools .zoom { margin-top: 0; }
 .chartBox svg { width: 100%; height: auto; display: block; }
@@ -260,9 +262,9 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
       <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
-      <div class="metric"><span class="label">Amount needed to match average</span><strong id="neededAmt">Waiting…</strong></div>
+      <div class="metric"><span class="label">Buy to match</span><strong id="neededAmt">Waiting…</strong></div>
     </div>
-    <p class="fine" id="priceNote" role="status" aria-live="polite"></p>
+    <p class="fine priceNote" id="priceNote" role="status" aria-live="polite"><svg class="cbLogo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0052FF"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="#FFFFFF"/></svg><span id="priceNoteText"></span></p>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -381,7 +383,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.16</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.17</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -418,7 +420,7 @@ const el = {
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
   totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
-  marketUsd: $("marketUsd"), priceNote: $("priceNote"),
+  marketUsd: $("marketUsd"), priceNote: $("priceNote"), priceNoteText: $("priceNoteText"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
   backupBox: $("backupBox"), bkRepo: $("bkRepo"), bkToken: $("bkToken"), bkSave: $("bkSave"), bkRestore: $("bkRestore"),
@@ -1135,9 +1137,9 @@ async function fetchGecko(ids) {
 
 async function loadPrices(extra = []) {
   const held = [...new Set([...trades.map((t) => t.coin), ...extra])];
-  if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNote.textContent = priceNote; render(); return; }
+  if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNoteText.textContent = priceNote; render(); return; }
   priceNote = "Getting live prices…";
-  el.priceNote.textContent = priceNote;
+  el.priceNoteText.textContent = priceNote;
   const next = {};
   let via = "Coinbase";
   await Promise.all(held.map(async (sym) => {
@@ -1160,19 +1162,18 @@ async function loadPrices(extra = []) {
     prices = { ...prices, ...next };
     const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     // Coinbase's own check gets the short note; a CoinGecko fallback still names its source.
-    priceNote = got === held.length && via === "Coinbase"
-      ? `Last Coinbase check at ${time}.`
-      : got === held.length
-        ? `Live prices from ${via}, as of ${time}.`
-        : `Prices for ${got} of ${held.length} coins from ${via}, as of ${time}.`;
+    // The note stays the same between checks; it only changes if a check fails.
+    priceNote = got === held.length
+      ? `Prices up to date${via === "Coinbase" ? "" : ` (${via})`}`
+      : `Prices up to date for ${got} of ${held.length} coins`;
     el.liveBadge.classList.remove("off");
-    el.liveText.textContent = "Live · " + time;
+    el.liveText.textContent = "Live";
   } else {
-    priceNote = "Couldn't reach live prices. Check your connection. Prices retry in a few seconds.";
+    priceNote = "Couldn't update prices. Check your connection. Retrying.";
     el.liveBadge.classList.add("off");
     el.liveText.textContent = "Prices off";
   }
-  el.priceNote.textContent = priceNote;
+  el.priceNoteText.textContent = priceNote;
   render();
 }
 
@@ -1299,7 +1300,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.16";
+const APP_VERSION = "0.8.17";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1333,8 +1334,8 @@ function render() {
   const buyCount = trades.filter((t) => t.side !== "sell").length;
   el.buysSum.textContent = `Buys (${buyCount})`;
   const { by, total, realized, sales } = summarize(trades);
-  el.realizedUsd.textContent = signed(realized);
-  el.realizedUsd.className = realized >= 0 ? "pl-up" : "pl-down";
+  el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
+  el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
   el.totalUsd.textContent = usd.format(total);
   el.coinsHeld.textContent = qtyFmt.format(Object.values(by).reduce((sum, h) => sum + h.qty, 0));
   // The fourth tile: the market price of the coin in the most recent buy.
