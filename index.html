@@ -226,6 +226,7 @@ details.backup > summary { text-align: center; }
 .sigTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 #sigCoin { margin-left: 6px; }
 .sigMood { font-size: 12px; color: var(--muted); text-align: right; }
+.sigMood .moodRow { display: block; white-space: nowrap; }
 .sigMood .up { color: var(--gain); }
 .sigMood .down { color: var(--danger); }
 .sigCall { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; text-align: center; }
@@ -481,7 +482,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.59</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.60</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1578,7 +1579,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.59";
+const APP_VERSION = "0.8.60";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3060,12 +3061,12 @@ function renderSignals() {
   }
 
   // The mood line: trend, fear and greed, news.
-  const mood = [text("span", chart.regime > 0 ? "up" : chart.regime < 0 ? "down" : "", chart.regime > 0 ? "Uptrend" : chart.regime < 0 ? "Downtrend" : "No clear trend")];
-  if (sig.fng) mood.push(document.createTextNode(`Fear & greed ${sig.fng.value}`));
-  if (sig.news) mood.push(document.createTextNode(sig.news.major ? "Major bad news" : `News ${sig.news.score > 0.15 ? "positive" : sig.news.score < -0.15 ? "negative" : "mixed"}`));
-  const moodNodes = [];
-  mood.forEach((n, i) => { if (i) moodNodes.push(document.createTextNode(" · ")); moodNodes.push(n); });
-  el.sigMood.replaceChildren(...moodNodes);
+  // Trend on its own row; fear and greed and the news on the row under it, kept on one line.
+  const trend = text("span", "moodRow " + (chart.regime > 0 ? "up" : chart.regime < 0 ? "down" : ""), chart.regime > 0 ? "Uptrend" : chart.regime < 0 ? "Downtrend" : "No clear trend");
+  const second = [];
+  if (sig.fng) second.push(`Fear & greed ${sig.fng.value}`);
+  if (sig.news) second.push(sig.news.major ? "Major bad news" : `News ${sig.news.score > 0.15 ? "positive" : sig.news.score < -0.15 ? "negative" : "mixed"}`);
+  el.sigMood.replaceChildren(trend, ...(second.length ? [text("span", "moodRow", second.join(" · "))] : []));
   el.sigWatch.textContent = chart.watches[0] || "";
   el.sigWatch.hidden = !chart.watches.length;
 
