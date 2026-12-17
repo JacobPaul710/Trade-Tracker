@@ -400,7 +400,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.38</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.39</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1478,7 +1478,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.38";
+const APP_VERSION = "0.8.39";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1851,7 +1851,7 @@ if (trades.length) loadPrices();
   const wide = window.matchMedia("(min-width: 900px)");
   const W = 80, H = 60, GREEN = [109, 211, 3];
   const SPEED = 0.26, BUOY = 0.005, WANDER = 0.03, SPAWN = 0.045, ALPHA = 0.16;
-  const MIN_T = 4, MAX_T = 7, RMIN = 0.028, RMAX = 0.168;
+  const MIN_T = 4, MAX_T = 7, RMIN = 0.020, RMAX = 0.118;
   let started = false;
   function start() {
     if (started) return;
