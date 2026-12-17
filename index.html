@@ -162,8 +162,7 @@ textarea { resize: vertical; min-height: 68px; }
 .trade .when { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .trade .cost { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; grid-column: 2; grid-row: 1; }
 .trade .del { grid-column: 3; grid-row: 1; justify-self: center; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--danger); opacity: 0; cursor: pointer; transition: opacity 0.15s, background 0.15s; }
-/* The trash can shows on hover with a mouse, or after the row is swiped left. */
-@media (hover: hover) { .trade:hover .del { opacity: 1; } }
+/* The trash can shows after the row is swiped or dragged left. */
 .trade.open .del, .trade .del:focus-visible { opacity: 1; }
 .trade .del.armed { background: var(--danger); color: #fff; opacity: 1; }
 .empty { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
@@ -400,7 +399,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.39</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.40</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1478,7 +1477,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.39";
+const APP_VERSION = "0.8.40";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -1849,23 +1848,24 @@ if (trades.length) loadPrices();
 (function lavaBackground() {
   const canvas = document.getElementById("lava");
   const wide = window.matchMedia("(min-width: 900px)");
-  const W = 80, H = 60, GREEN = [109, 211, 3];
+  const GREEN = [109, 211, 3];
   const SPEED = 0.26, BUOY = 0.005, WANDER = 0.03, SPAWN = 0.045, ALPHA = 0.16;
   const MIN_T = 4, MAX_T = 7, RMIN = 0.020, RMAX = 0.118;
   let started = false;
   function start() {
     if (started) return;
     started = true;
-    // Blobs move on the small W x H grid; the picture is drawn at S times that resolution so edges are not blocky.
-    const S = 3;
-    canvas.width = W * S; canvas.height = H * S;
+    // Blobs move on a grid with the screen's shape, so they are round. The picture is drawn at half the screen resolution.
+    const H = 60, W = Math.round(H * window.innerWidth / window.innerHeight);
+    const PW = Math.round(window.innerWidth / 2), PH = Math.round(window.innerHeight / 2);
+    canvas.width = PW; canvas.height = PH;
     const ctx = canvas.getContext("2d");
-    const img = ctx.createImageData(W * S, H * S);
+    const img = ctx.createImageData(PW, PH);
     const rnd = (a, b) => a + Math.random() * (b - a);
     const M = Math.min(W, H);
     const sizes = Array.from({ length: 12 }, (_, i) => (RMIN + (RMAX - RMIN) * i / 11) * M);
     const pick = () => sizes[Math.floor(Math.random() * 12)];
-    const make = (r, y) => ({ x: Math.random() * W, y, r, m: r * r, sf: Math.pow(sizes[0] / r, 0.35), vx: rnd(-1, 1) * SPEED * 0.5, vy: -SPEED * rnd(0.4, 1), hot: true });
+    const make = (r, y) => ({ x: Math.random() * W, y, r, m: r * r, sf: Math.pow(sizes[0] / r, 0.1), vx: rnd(-1, 1) * SPEED * 0.5, vy: -SPEED * rnd(0.4, 1), hot: true });
     let blobs = [];
     let target = MIN_T, frames = 0;
     for (let k = 0; k < target; k++) blobs.push(make(pick(), H + rnd(0, H * 0.5)));
@@ -1913,14 +1913,16 @@ if (trades.length) loadPrices();
       blobs = blobs.filter((b) => b.hot || b.y < H + b.r);
       bounce();
       const d = img.data;
-      for (let y = 0; y < H * S; y++) {
-        for (let x = 0; x < W * S; x++) {
-          const gx = (x + 0.5) / S, gy = (y + 0.5) / S;
+      for (let y = 0; y < PH; y++) {
+        for (let x = 0; x < PW; x++) {
+          const gx = (x + 0.5) * W / PW, gy = (y + 0.5) * H / PH;
           let f = 0;
           for (const b of blobs) { const dx = gx - b.x, dy = gy - b.y; f += (b.r * b.r) / (dx * dx + dy * dy + 1); }
-          const i = (y * W * S + x) * 4;
+          const i = (y * PW + x) * 4;
           d[i] = GREEN[0]; d[i + 1] = GREEN[1]; d[i + 2] = GREEN[2];
-          d[i + 3] = f >= 1.0 ? 255 * ALPHA : 0;
+          // Soft one-pixel edge, not a glow.
+          const a = f >= 1 ? 1 : f > 0.8 ? (f - 0.8) / 0.2 : 0;
+          d[i + 3] = a * 255 * ALPHA;
         }
       }
       ctx.putImageData(img, 0, 0);
