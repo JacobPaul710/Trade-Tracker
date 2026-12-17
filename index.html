@@ -384,7 +384,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.19</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.20</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -766,6 +766,7 @@ function setupVoice() {
     el.mic.classList.toggle("on", v);
     el.mic.setAttribute("aria-pressed", String(v));
     el.micHint.textContent = v ? "Listening. Say the buy, then tap Stop." : "";
+    beep(v ? 880 : 440); // higher tone when the mic comes on, lower when it goes off
   };
   rec.onresult = (ev) => {
     let interim = "", finalText = base;
@@ -797,6 +798,30 @@ function setupVoice() {
     wantOn = true;
     try { rec.start(); setMic(true); } catch (e) { wantOn = false; el.micHint.textContent = "Couldn't start the mic. Type the buy instead."; }
   });
+  // Enter stops the mic while it is listening. It doesn't submit the form at that point.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !on) return;
+    e.preventDefault();
+    wantOn = false;
+    rec.stop();
+  });
+}
+
+// A short tone for the mic: on when it starts listening, off when it stops. Made with the built-in audio engine, so no file is needed.
+let audioCtx = null;
+function beep(freq) {
+  try {
+    audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.frequency.value = freq;
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.2, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    osc.start(t); osc.stop(t + 0.16);
+  } catch (e) { /* no audio available: stay silent */ }
 }
 
 // ---- Candle chart -----------------------------------------------------------
@@ -1302,7 +1327,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.19";
+const APP_VERSION = "0.8.20";
 function isNewer(current, other) {
   const a = current.split(".").map(Number), b = other.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
