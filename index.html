@@ -112,6 +112,9 @@ h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: 
 .zoom { display: flex; gap: 6px; margin-top: 8px; }
 .zoom button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 10px; padding: 6px 14px; font: inherit; font-size: 15px; cursor: pointer; min-width: 44px; }
 .zoom button:disabled { opacity: 0.4; cursor: default; }
+.portSum { margin: 6px 0 0; font-family: "IBM Plex Mono", monospace; font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.portSum.gain { color: var(--gain); }
+.portSum.danger { color: var(--danger); }
 .chartBox { margin-top: 12px; width: 100%; min-height: 60px; }
 .chartBox svg { width: 100%; height: auto; display: block; }
 .chartBox text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -176,7 +179,8 @@ details.backup > summary { text-align: center; }
   .sizeList button { font-size: 15px; }
   section[aria-labelledby="totalsHead"] { grid-column: 1; grid-row: 2; }
   section[aria-labelledby="holdHead"] { grid-column: 1; grid-row: 3; margin-top: -16px; }
-  section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 2 / span 2; }
+  section[aria-labelledby="portHead"] { grid-column: 2; grid-row: 2; }
+  section[aria-labelledby="chartHead"] { grid-column: 2; grid-row: 3; }
   section[aria-labelledby="addHead"] { grid-column: 3; grid-row: 2; }
   section[aria-labelledby="histHead"] { grid-column: 3; grid-row: 3; }
   .wrap > .pageFooter { grid-column: 1 / -1; grid-row: 4; }
@@ -221,8 +225,15 @@ details[open] summary { margin-bottom: 12px; }
     <p class="empty" id="holdEmpty">No buys yet. Add one below.</p>
   </section>
 
+  <section class="card" aria-labelledby="portHead">
+    <h2 id="portHead">Portfolio P/L</h2>
+    <p class="portSum" id="portSum"></p>
+    <div class="chartBox" id="portBox"><p class="fine">Add a buy to see your profit and loss.</p></div>
+    <p class="fine" id="portBE"></p>
+  </section>
+
   <section class="card" aria-labelledby="chartHead">
-    <h2 id="chartHead">Chart</h2>
+    <h2 id="chartHead">XLM Price</h2>
     <div class="sizes" id="sizes" role="group" aria-label="Candle size"></div>
     <details class="indicators" id="indicators">
       <summary>Indicators</summary>
@@ -325,7 +336,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <p class="fine" style="text-align:center">Version 0.8.3</p>
+    <p class="fine" style="text-align:center">Version 0.8.4</p>
   </footer>
 </main>
 
@@ -356,7 +367,7 @@ const qtyFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), portBE: $("portBE"), toast: $("toast"), buysSum: $("buysSum"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"), holdings: $("holdings"),
   holdEmpty: $("holdEmpty"), totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"),
@@ -593,6 +604,13 @@ function shortDate(dateStr) {
 const NEAR_MARKET = 0.03;
 const qtyRound = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const pctFmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Average entry price of a coin, fees included, which is also its break-even price.
+function avgEntry(sym) {
+  let qty = 0, cost = 0;
+  for (const tr of trades) if (tr.coin === sym) { qty += tr.qty; cost += buyCost(tr); }
+  return qty > 0 ? cost / qty : null;
+}
+
 function buyToLine(sym, h) {
   const line = text("div", "buyto", "");
   const P = prices[sym]?.price;
@@ -827,6 +845,30 @@ function renderSizes() {
   el.sizes.append(det);
 }
 
+// Every 2 hours on intraday charts, with the date under the first label of each day. Daily and longer sizes get a date.
+// Labels that would overlap are skipped.
+function axisLabels(candles, def, add, L, step, H) {
+  const intraday = def.base < 86400;
+  let lastX = -1e9, lastDay = "";
+  candles.forEach((c, i) => {
+    const d = new Date(c.t * 1000);
+    if (intraday && !(d.getHours() % 2 === 0 && d.getMinutes() === 0)) return;
+    const x = L + (i + 0.5) * step;
+    if (x - lastX < 48) return;
+    lastX = x;
+    const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const t = add("text", { x, y: H - 22, "text-anchor": "middle" });
+    if (intraday) {
+      t.textContent = d.toLocaleTimeString("en-US", { hour: "numeric" });
+      if (day !== lastDay) { const dd = add("text", { x, y: H - 6, "text-anchor": "middle" }); dd.textContent = day; }
+    } else {
+      t.setAttribute("y", H - 8);
+      t.textContent = def.label === "1M" ? d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) : day;
+    }
+    lastDay = day;
+  });
+}
+
 function timeLabel(t, def) {
   const d = new Date(t * 1000);
   if (def.label === "1M") return d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -851,6 +893,7 @@ const INDICATORS = [
   { key: "sma50", label: "Simple moving average (50)" },
   { key: "ema20", label: "Exponential moving average (20)" },
   { key: "boll", label: "Bollinger Bands (20, 2)" },
+  { key: "be", label: "Break-even price (your average)" },
 ];
 const activeInd = {};
 function smaSeries(vals, n) {
@@ -907,7 +950,9 @@ function drawCandles(allCandles, def) {
   const closes = allCandles.map((c) => c.close);
   const lines = [];
   for (const ind of INDICATORS) if (activeInd[ind.key]) for (const ln of indicatorLines(ind.key, closes)) lines.push({ ...ln, values: ln.values.slice(startIdx, endIdx) });
-  const W = 360, H = 260, L = 62, R = 8, T = 10, B = 24;
+  // Break-even price: the average entry price of the coin on the chart, as a flat line.
+  if (activeInd.be) { const a = avgEntry(chartSym); if (a) lines.push({ values: candles.map(() => a), color: "var(--danger)", dash: "6 4" }); }
+  const W = 360, H = 272, L = 62, R = 8, T = 10, B = 42;
   const pw = W - L - R, ph = H - T - B;
   const extra = lines.flatMap((ln) => ln.values.filter((v) => v !== null));
   const hi0 = Math.max(...candles.map((c) => c.high), ...extra), lo0 = Math.min(...candles.map((c) => c.low), ...extra);
@@ -922,7 +967,7 @@ function drawCandles(allCandles, def) {
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", `${def.label} candles`);
   const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
-  for (const v of niceTicks(lo, hi, 7)) {
+  for (const v of niceTicks(lo, hi, 12)) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
     const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
     t.textContent = chartPriceFmt.format(v);
@@ -945,10 +990,7 @@ function drawCandles(allCandles, def) {
     });
     if (d) add("path", { d: d.trim(), fill: "none", stroke: ln.color, "stroke-width": 1.4, "stroke-dasharray": ln.dash || null, "stroke-linejoin": "round" });
   }
-  const first = add("text", { x: L, y: H - 6 });
-  first.textContent = timeLabel(candles[0].t, def);
-  const last = add("text", { x: W - R, y: H - 6, "text-anchor": "end" });
-  last.textContent = timeLabel(candles[candles.length - 1].t, def);
+  axisLabels(candles, def, add, L, step, H);
   return svg;
 }
 
@@ -1085,6 +1127,93 @@ function summarize(list) {
 
 function text(tag, cls, s) { const n = document.createElement(tag); if (cls) n.className = cls; n.textContent = s; return n; }
 
+let portToken = 0, portKey = "", portAt = 0, portBars = null;
+const PORT_TTL = 60000;
+
+async function loadPortfolio(force) {
+  const token = ++portToken;
+  if (!trades.length) { el.portBox.replaceChildren(text("p", "fine", "Add a buy to see your profit and loss.")); el.portSum.textContent = ""; el.portBE.textContent = ""; return; }
+  const coins = [...new Set(trades.map((t) => t.coin))];
+  const key = trades.map((t) => t.id).join(",");
+  if (!force && portBars && key === portKey && Date.now() - portAt < PORT_TTL) { drawPortfolio(portBars); return; }
+  const firstSec = Math.min(...trades.map((t) => (Date.parse(t.at) || Date.now()) / 1000));
+  const days = Math.min(730, Math.max(3, Math.ceil((Date.now() / 1000 - firstSec) / 86400) + 2));
+  try {
+    const closes = {};
+    for (const sym of coins) {
+      const raw = await fetchCandles(sym, { base: 86400, days }, force);
+      closes[sym] = new Map(groupCandles(raw, { base: 86400 }).map((c) => [c.t, c.close]));
+    }
+    if (token !== portToken) return;
+    const startDay = Math.floor(firstSec / 86400) * 86400;
+    const todayDay = Math.floor(Date.now() / 1000 / 86400) * 86400;
+    const last = {};
+    const bars = [];
+    for (let d = startDay; d <= todayDay; d += 86400) {
+      const end = d + 86400;
+      let cost = 0;
+      for (const tr of trades) if ((Date.parse(tr.at) || 0) / 1000 < end) cost += buyCost(tr);
+      let value = 0;
+      for (const sym of coins) {
+        if (closes[sym].has(d)) last[sym] = closes[sym].get(d);
+        let qty = 0;
+        for (const tr of trades) if (tr.coin === sym && (Date.parse(tr.at) || 0) / 1000 < end) qty += tr.qty;
+        if (qty > 0 && last[sym] !== undefined) value += qty * last[sym];
+      }
+      bars.push({ t: d, value, cost, pl: value - cost });
+    }
+    portBars = bars; portKey = key; portAt = Date.now();
+    drawPortfolio(bars);
+    // The break-even price for each coin held: its average entry price.
+    el.portBE.textContent = coins.map((sym) => `Break-even ${sym}: ${usdAvg.format(avgEntry(sym))}`).join("  ·  ");
+  } catch (e) {
+    if (token !== portToken) return;
+    el.portBox.replaceChildren(text("p", "fine", "Couldn't load your profit and loss. Check your connection."));
+  }
+}
+
+function drawPortfolio(bars) {
+  const W = 360, H = 260, L = 62, R = 8, T = 10, B = 40;
+  const pw = W - L - R, ph = H - T - B;
+  const vals = bars.map((b) => b.pl);
+  const hi0 = Math.max(0, ...vals), lo0 = Math.min(0, ...vals);
+  const pad = (hi0 - lo0 || 1) * 0.08;
+  const hi = hi0 + pad, lo = lo0 - pad, span = hi - lo;
+  const y = (v) => T + (hi - v) / span * ph;
+  const step = pw / bars.length;
+  const bw = Math.max(1, Math.min(14, step * 0.7));
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Profit and loss over time");
+  const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
+  for (const v of niceTicks(lo, hi, 6)) {
+    add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 });
+    const t = add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" });
+    t.textContent = usd.format(v);
+  }
+  bars.forEach((b, i) => {
+    const x = L + (i + 0.5) * step;
+    const top = y(Math.max(0, b.pl)), bot = y(Math.min(0, b.pl));
+    add("rect", { x: x - bw / 2, y: top, width: bw, height: Math.max(1, bot - top), fill: b.pl >= 0 ? "var(--gain)" : "var(--danger)" });
+  });
+  add("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "var(--ink)", "stroke-width": 1, opacity: 0.6 });
+  let lastX = -1e9;
+  bars.forEach((b, i) => {
+    const x = L + (i + 0.5) * step;
+    if (x - lastX < 56) return;
+    lastX = x;
+    const t = add("text", { x, y: H - 8, "text-anchor": "middle" });
+    t.textContent = new Date(b.t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  });
+  el.portBox.replaceChildren(svg);
+  const cur = bars[bars.length - 1];
+  const pct = cur.cost > 0 ? (cur.pl / cur.cost) * 100 : 0;
+  el.portSum.textContent = `${cur.pl >= 0 ? "+" : ""}${usd.format(cur.pl)} (${pctFmt.format(pct)}%)`;
+  el.portSum.className = "portSum " + (cur.pl >= 0 ? "gain" : "danger");
+}
+
 function render() {
   el.buysSum.textContent = `Buys (${trades.length})`;
   const { by, total } = summarize(trades);
@@ -1096,6 +1225,7 @@ function render() {
   el.mktLabel.textContent = sym ? `Market price · ${sym}` : "Market price";
   el.mktPrice.textContent = sym && prices[sym] ? usdAvg.format(prices[sym].price) : "Waiting…";
   if (sym !== chartSym) { chartSym = sym; loadChart(); }
+  loadPortfolio();
 
   let marketValue = 0, costWithPrice = 0, priced = 0;
   for (const sym of Object.keys(by)) {
@@ -1295,6 +1425,7 @@ $("zoomInBtn").addEventListener("click", () => zoom(-1));
 $("zoomOutBtn").addEventListener("click", () => zoom(1));
 $("zoomAllBtn").addEventListener("click", () => { if (chartData) chartVisible = chartData.candles.length; chartEnd = 0; redrawChart(); });
 setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
+setInterval(() => { if (!document.hidden && trades.length) loadPortfolio(true); }, PORT_TTL);
 if (trades.length) loadPrices();
 </script>
 </body>
