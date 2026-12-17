@@ -488,7 +488,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.65</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.66</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -696,7 +696,7 @@ function parseScreenshot(raw, defaultSide = "buy") {
   const priceLine = (filledIdx >= 0 ? lines.slice(filledIdx + 1, execIdx >= 0 ? execIdx : lines.length).find((l) => /\$\s*\d+\.\d+/.test(l)) : null) || lines.find((l) => /\bprice\b/i.test(l) && /\$\s*\d+\.\d+/.test(l));
   let price = priceLine ? Number(priceLine.match(/\$\s*(\d+\.\d+)/)[1]) : NaN;
   const subM = firstMatch(/subtotal\s*\$?\s*([\d.,]+)/i);
-  const feeM = firstMatch(/\bfee\s*\$?\s*([\d.]+)/i);
+  const feeM = firstMatch(/\bfee\b[^0-9$\n]{0,14}\$?\s*([\d.]+)/i);
   const execM = firstMatch(/executed\s+([\d.,]+)/i);
   // Amount: the Executed line. If the reading dropped the decimal point, place it so the amount matches Subtotal divided by Price.
   let qty = NaN;
@@ -709,7 +709,21 @@ function parseScreenshot(raw, defaultSide = "buy") {
   }
   let qtyAlt = NaN;
   const qm = firstMatch(/\b(?:executed|filled|amount|quantity|size|sold)\b[^0-9$]{0,12}([\d,]*\.?\d+)\s*[A-Z]{2,6}\b/i) || firstMatch(/([\d,]*\.\d+)\s*(?:[A-Z]{2,6})\b(?!\s*[-\/]\s*USD)/);
-  if (qm) qtyAlt = Number(qm[1].replace(/,/g, ""));
+  if (qm) {
+    const dg = qm[1].replace(/,/g, "");
+    qtyAlt = Number(dg);
+    // If the reading dropped the decimal point, place it so amount times price matches the total.
+    const target = subM ? Number(subM[1].replace(/,/g, "")) : (sums.length ? sums[0] : NaN);
+    if (!dg.includes(".") && px > 0 && target > 0) {
+      const estimate = target / px;
+      let best = null;
+      for (let k = 0; k < dg.length; k++) {
+        const v = k === 0 ? Number(dg) : Number(dg.slice(0, dg.length - k) + "." + dg.slice(dg.length - k));
+        if (!best || Math.abs(v - estimate) < Math.abs(best - estimate)) best = v;
+      }
+      if (best && Math.abs(best - estimate) / estimate < 0.01) qtyAlt = best;
+    }
+  }
   // Amount times price has to equal the subtotal or total. This finds the missing one, or the price when only the amount is clear.
   if (!(px > 0) && qtyAlt > 0 && sums.length) {
     const hit = sums.map((sm) => sm / qtyAlt).find((c) => lines.some((l) => { const m = l.match(/\$\s*(\d+\.\d+)/); return m && Math.abs(Number(m[1]) - c) / c < 0.01; }));
@@ -961,7 +975,7 @@ function save(e) {
   el.entry.classList.remove("fromTool");
   syncHeard();
   updatePreview();
-  setStatus(`Saved ${side === "sell" ? "sale of " : ""}${qtyFmt.format(qty)} ${coin} at ${usdPrecise.format(price)}.`);
+  setStatus(`Saved ${side === "sell" ? "sale of " : ""}${qtyFmt.format(qty)} ${coin} at ${usdPaid.format(price)}.`);
   showToast(`${side === "sell" ? "Sale" : "Buy"} saved: ${qtyFmt.format(qty)} ${coin} · ${shortDate(dateStr)}`);
   changed();
   floatOldAverages(before);
@@ -1615,7 +1629,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.65";
+const APP_VERSION = "0.8.66";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
