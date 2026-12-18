@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.91</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.92</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.91";
+const APP_VERSION = "0.8.92";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3528,7 +3528,7 @@ async function runXlmChart() {
   if (blindBusy || replayBusy) { showReplay(replayText + "\n\nA test is already running. Wait for it to finish."); return; }
   blindBusy = true;
   const sym = "XLM", fee = feeRate().rate, WN = 48, NETMIN = 0.02, BRK = 1;
-  const WARM = 2 * 86400, SPAN = 5 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
+  const WARM = 2 * 86400, SPAN = 3 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
   const earliest = now - 365 * 86400, latest = now - 3600 - WARM - SPAN;
   const start = Math.floor((earliest + Math.random() * (latest - earliest)) / 3600) * 3600, end = start + WARM + SPAN;
   const fmt = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -3585,7 +3585,7 @@ async function runXlmChart() {
     const fin = pool + res + rq * H[last].c, sells = ev.filter((e) => e.side === "sell");
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => /^cut/.test(e.why));
     const lines = [`XLM chart test, rules as of version ${APP_VERSION} (Hourly range, version 1: cut the loss at a break). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
-      `Random stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (5 days), after 2 days to read the first range. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
+      `Random stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (3 days), after 2 days to read the first range. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} cuts (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).${rq > 0 ? ` ${usd.format(rq * H[last].c)} still held.` : ""}`,
       `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range and drag a box over a range, or tap Mark buy or Mark sell and tap the chart. Then Copy all and send it to Claude.`,
       "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${e.pl >= 0 ? "+" : "−"}${usd.format(Math.abs(e.pl))})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
@@ -3615,9 +3615,17 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   const ft = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pr = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
   const sync = () => {
-    const rows = mine.map((m) => m.kind === "range"
-      ? `Range: ${ft(m.t0)} to ${ft(m.t1)}, floor ${pr(m.lo)}, ceiling ${pr(m.hi)} (gap ${((m.hi / m.lo - 1) * 100).toFixed(2)}%, ${((m.hi * (1 - fee) / (m.lo * (1 + fee)) - 1) * 100).toFixed(2)}% after fees)`
-      : `${m.kind === "buy" ? "Buy" : "Sell"}: ${ft(m.t)} at ${pr(m.p)}`);
+    // One sentence per mark. Each sell is paired with the earliest buy not yet sold, sized at $300 (the range pool), after fees both ways.
+    const rows = [], open = [], ord = [...mine].sort((u, v) => (u.t ?? u.t0) - (v.t ?? v.t0));
+    for (const m of ord) {
+      if (m.kind === "range") { rows.push(`Range detected here: ${ft(m.t0)} to ${ft(m.t1)}, floor ${pr(m.lo)}, ceiling ${pr(m.hi)}. Gap ${((m.hi / m.lo - 1) * 100).toFixed(2)}%, ${((m.hi * (1 - fee) / (m.lo * (1 + fee)) - 1) * 100).toFixed(2)}% after fees.`); continue; }
+      if (m.kind === "buy") { open.push(m); rows.push(`Buy detected here: ${ft(m.t)} at ${pr(m.p)}.`); continue; }
+      const bm = open.shift();
+      if (!bm) { rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, but no buy before it.`); continue; }
+      const r = m.p * (1 - fee) / (bm.p * (1 + fee)) - 1;
+      rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, for the buy at ${pr(bm.p)}. ${r >= 0 ? "Profit" : "Loss"} ${r >= 0 ? "+" : "−"}${usd.format(Math.abs(300 * r))} on $300 (${r >= 0 ? "+" : "−"}${Math.abs(r * 100).toFixed(2)}%) after fees.`);
+    }
+    for (const bm of open) rows.push(`Buy at ${pr(bm.p)} (${ft(bm.t)}) has no sell marked yet.`);
     const shown = baseText + (rows.length ? "\n\nYOUR MARKS\n" + rows.join("\n") : "");
     showReplay(shown);
     replayText = shown + "\n\nHOURLY PRICES (for Claude: time UTC, open, high, low, close)\n" + HD.map((r) => `${new Date(r.t * 1000).toISOString().slice(0, 13)},${r.o},${r.h},${r.l},${r.c}`).join("\n");
@@ -3677,7 +3685,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   mk("Zoom out", () => { const c = left + view / 2; view *= 2; left = c - view / 2; draw(); });
   mk("◀ Trade", () => { if (!marks.length) return; cur = Math.max(0, cur - 1); left = marks[cur].i - view / 2; draw(); });
   mk("Trade ▶", () => { if (!marks.length) return; cur = Math.min(marks.length - 1, cur + 1); left = marks[cur].i - view / 2; draw(); });
-  mk("All 5 days", () => { left = idx(t0); view = n - left; draw(); });
+  mk("All 3 days", () => { left = idx(t0); view = n - left; draw(); });
   const bar2 = document.createElement("div"); bar2.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"; box.append(bar2);
   const modes = {};
   const setMode = (m) => { mode = m; for (const [k, b] of Object.entries(modes)) b.style.outline = k === m ? "2px solid #8046c8" : ""; };
@@ -3705,7 +3713,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   window.addEventListener("resize", draw);
   requestAnimationFrame(draw);
 }
-document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It loads a random 5 days of XLM 1-minute candles (under a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
+document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It loads a random 3 days of XLM 1-minute candles (under a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
