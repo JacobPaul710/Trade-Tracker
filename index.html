@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.79</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.80</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.79";
+const APP_VERSION = "0.8.80";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2385,13 +2385,24 @@ function orderPlan(chart, S, fee) {
 }
 function decide(o) {
   // o: { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin }
-  const { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin, recentSell, prev } = o;
+  const { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin, recentSell, prev, mode } = o;
   let tech = 0, bull = 0, bear = 0;
+  const fam = { trend: [], brk: [], rev: [] };
   for (const r of chart.reads) {
-    const v = r.dir * r.str * r.w;
-    tech += v;
+    let w = r.w;
+    // Test only (replay): a stricter trust score. Needs 30+ past signals, pulls the hit rate toward 50%, and keeps the weight within 0.7-1.3.
+    if (mode && mode.shrink && r.stat && r.stat.n >= 4) {
+      const old = Math.max(0.3, Math.min(1.6, 0.5 + (r.stat.rate - 0.5) * 3));
+      const n = r.stat.n, rate = (r.stat.hit + 5) / (n + 10);
+      w = w / old * (n >= 30 ? Math.max(0.7, Math.min(1.3, 0.5 + (rate - 0.5) * 3)) : 1);
+    }
+    const v = r.dir * r.str * w;
+    if (mode && mode.grouped) (/^(trend|ichi|macd|cross|sma50|sma20|ema20|obv)$/.test(r.key) ? fam.trend : /^(brk|bbsq|resbrk|supbrk|tri)$/.test(r.key) ? fam.brk : fam.rev).push(v);
+    else tech += v;
     if (v > 0.05) bull++; else if (v < -0.05) bear++;
   }
+  // Test only (replay): readings that measure the same thing count once per family (trend, breakout, reversal), each capped at ±1.2.
+  if (mode && mode.grouped) for (const k in fam) if (fam[k].length) tech += Math.max(-1.2, Math.min(1.2, fam[k].reduce((a, b) => a + b, 0) / Math.sqrt(fam[k].length)));
   let raw = tech;
   const market = [];
   if (btc && coin !== "BTC") { raw += btc.score; market.push(btc); }
@@ -3221,7 +3232,7 @@ async function runReplay() {
       for (let i = s0; i < n - 1; i++) {
         const { chart, btc } = reads[i - s0];
         const recentSell = gate && gate.memory && i - lastSellI < 2 ? { hours: (i - lastSellI) * 24, frac: lastSellFrac } : null;
-        const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty, cost, cash, fee, coin: sym, recentSell, prev: gate && gate.memory ? prevAct : undefined });
+        const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty, cost, cash, fee, coin: sym, recentSell, prev: gate && gate.memory ? prevAct : undefined, mode: gate && gate.mode });
         prevAct = d.action;
         const px = R[i + 1].o > 0 ? R[i + 1].o : R[i].c;
         let act = d.action;
@@ -3261,6 +3272,7 @@ async function runReplay() {
     showReplay("Running the extra versions…"); await sleepMs(0);
     const vE = sim(fee0, false, { room: 0.03, cool: 3 }), vF = sim(fee0, false, { room: 0.04, cool: 3 }), vG = sim(fee0, false, { room: 0.03, cool: 3, floor: 0.015, chunk: 25 }), vH = sim(fee0, false, { memory: true });
     const vI = sim(fee0, false, { exits: true }), vJ = sim(fee0, false, { dipHold: true }), vK = sim(fee0, false, { btcLead: true }), vL = sim(fee0, true, { btcLead: true });
+    const vM = sim(fee0, false, { mode: { grouped: true } }), vN = sim(fee0, false, { mode: { shrink: true } }), vO = sim(fee0, true, { mode: { grouped: true, shrink: true } });
     const last = R[n - 1], start = qty0 * R[s0].c + cash0, hold = qty0 * last.c + cash0;
     let peakH = 0, ddH = 0; for (let i = s0; i < n; i++) { const e = qty0 * R[i].c + cash0; peakH = Math.max(peakH, e); ddH = Math.max(ddH, 1 - e / peakH); }
     const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
@@ -3299,6 +3311,12 @@ async function runReplay() {
       block(`11. Also buys 25% of cash the day after Bitcoin falls 3%+ while ${sym} holds up (${lagBuy.size} days)`, vK),
       ``,
       block("12. Version 3 (never sells at a loss) plus the Bitcoin buy from 11", vL),
+      ``,
+      block("13. Overlapping indicators count once per family (trend, breakout, reversal)", vM),
+      ``,
+      block("14. Stricter trust in each indicator (30+ past signals before it gets extra weight)", vN),
+      ``,
+      block("15. Versions 13 and 14 together, never selling at a loss", vO),
       ``,
       `Chart and Bitcoin readings only. Past news, fear and greed and memory aren't included. Each call is carried out at the next day's open. A rough test, not proof.`,
     ].join("\n");
