@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.88</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.89</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.88";
+const APP_VERSION = "0.8.89";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3432,7 +3432,9 @@ async function runRange(hourly) {
   const seed = (Math.random() * 1e6) | 0;
   let rs = seed;
   const rnd = () => { rs = (rs * 1664525 + 1013904223) % 4294967296; return rs / 4294967296; };
-  const WN = hourly ? 48 : 30, NETMIN = 0, BRK = hourly ? 0.98 : 0.97;
+  // 0.8.89, set from your answers before any run: a range must net at least 2% after fees; sell at the first close under the floor;
+  // and when momentum turns (three lower highs in a row) take any profit at all rather than wait.
+  const WN = hourly ? 48 : 30, NETMIN = hourly ? 0.02 : 0, BRK = hourly ? 1 : 0.97;
   const out = [`${hourly ? "Hourly range test" : "Range test"}, rules fixed as of version ${APP_VERSION}; fees ${(fee * 100).toFixed(2)}% each way. Start: $1,000 in cash, 30% range pool and 70% reserve. ${hourly ? "Hourly" : "Daily"} candles, next-bar open fills. Doing nothing would score 0%. Each coin is tested on a randomly placed ${hourly ? "90-day" : "12-month"} stretch (random seed ${seed}), different every run.`];
   const show = (m) => showReplay(out.join("\n\n") + (m ? "\n\n" + m : ""));
   const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" });
@@ -3469,6 +3471,8 @@ async function runRange(hourly) {
         if (px * (1 - fee) / avg - 1 >= 0.01) { res += bq * px * (1 - fee); bq = 0; bc = 0; bagSales++; }
         else if (c < avg * 0.75) { res += bq * px * (1 - fee); bq = 0; bc = 0; stops++; }
       }
+      // Momentum turned and the range holdings are still in profit after fees: take it.
+      if (hourly && rq > 0 && i >= 2 && R[i].h < R[i - 1].h && R[i - 1].h < R[i - 2].h && px * (1 - fee) / (rc / rq) - 1 > 0) { pool += rq * px * (1 - fee); rq = 0; rc = 0; trips++; }
       if (rg.ok) {
         const pos = (c - rg.floor) / (rg.ceil - rg.floor), green = c > R[i].o, slowing = i >= 2 && R[i].h < R[i - 1].h && R[i - 1].h < R[i - 2].h;
         const bd = useBtc ? btcDir(i) : 0;
