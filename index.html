@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.76</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.77</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.76";
+const APP_VERSION = "0.8.77";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3189,23 +3189,27 @@ async function runReplay() {
       if ((i - s0) % 4 === 0) { showReplay(`Reading ${sym} day by day: ${i - s0 + 1} of ${n - 1 - s0}…\nKeep the app open.`); await sleepMs(0); }
     }
     const sim = (fee, noLossSells, gate) => {
-      let lastI = -99, lastAct = "";
+      let lastI = -99, lastAct = "", lastSellI = -99, lastSellFrac = 0, prevAct;
       let qty = qty0, cost = qty0 * R[s0].c, cash = cash0, buys = 0, sells = 0;
       let entryDay = 0, wins = 0, gainSum = 0, holdSum = 0, inMkt = 0, bestG = -Infinity, worstG = Infinity, peakA = 0, ddA = 0;
       for (let i = s0; i < n - 1; i++) {
         const { chart, btc } = reads[i - s0];
-        const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty, cost, cash, fee, coin: sym });
+        const recentSell = gate && gate.memory && i - lastSellI < 2 ? { hours: (i - lastSellI) * 24, frac: lastSellFrac } : null;
+        const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty, cost, cash, fee, coin: sym, recentSell, prev: gate && gate.memory ? prevAct : undefined });
+        prevAct = d.action;
         const px = R[i + 1].o > 0 ? R[i + 1].o : R[i].c;
         let act = d.action;
         // The test version: skip a buy whose room to the next ceiling is under 2% after fees, and don't reverse a trade within 3 days.
         if (gate && act !== "hold") {
-          if (lastAct && act !== lastAct && i - lastI < 3) act = "hold";
-          else if (act === "buy" && !(d.plan && d.plan.sell / px * (1 - fee) * (1 - fee) - 1 >= 0.02)) act = "hold";
+          if (gate.cool && lastAct && act !== lastAct && i - lastI < gate.cool) act = "hold";
+          else if (gate.room && act === "buy" && !(d.plan && d.plan.sell / px * (1 - fee) * (1 - fee) - 1 >= gate.room)) act = "hold";
+          else if (gate.floor && act === "sell" && qty > 0 && px * (1 - fee) / (cost / qty) - 1 < gate.floor) act = "hold";
         }
         if (act !== "hold" && !(act === "sell" && qty <= 0) && !(act === "buy" && !(cash > 0))) { lastI = i; lastAct = act; }
         if (act === "sell" && qty > 0) {
-          const q = qty * d.pct / 100, avg = cost / qty, g = px * (1 - fee) / avg - 1;
-          if (!(noLossSells && g <= 0)) { cash += q * px * (1 - fee); cost -= avg * q; qty -= q; sells++; if (g > 0) wins++; gainSum += g; holdSum += i + 1 - entryDay; bestG = Math.max(bestG, g); worstG = Math.min(worstG, g); }
+          const pctUsed = gate && gate.chunk ? Math.max(d.pct, gate.chunk) : d.pct;
+          const q = qty * pctUsed / 100, avg = cost / qty, g = px * (1 - fee) / avg - 1;
+          if (!(noLossSells && g <= 0)) { lastSellI = i; lastSellFrac = q / qty; cash += q * px * (1 - fee); cost -= avg * q; qty -= q; sells++; if (g > 0) wins++; gainSum += g; holdSum += i + 1 - entryDay; bestG = Math.max(bestG, g); worstG = Math.min(worstG, g); }
         } else if (act === "buy" && cash > 0) {
           const spend = cash * d.pct / 100, add = spend * (1 - fee) / px; entryDay = (entryDay * qty + (i + 1) * add) / (qty + add); qty += add; cost += spend; cash -= spend; buys++;
         }
@@ -3216,7 +3220,9 @@ async function runReplay() {
       return { fin: qty * R[n - 1].c + cash, buys, sells, wins, gainSum, holdSum, inMkt, bestG, worstG, ddA };
     };
     showReplay("Running the three versions…"); await sleepMs(0);
-    const vA = sim(fee0, false), vB = sim(0, false), vC = sim(fee0, true), vD = sim(fee0, false, true);
+    const vA = sim(fee0, false), vB = sim(0, false), vC = sim(fee0, true), vD = sim(fee0, false, { room: 0.02, cool: 3 });
+    showReplay("Running the extra versions…"); await sleepMs(0);
+    const vE = sim(fee0, false, { room: 0.03, cool: 3 }), vF = sim(fee0, false, { room: 0.04, cool: 3 }), vG = sim(fee0, false, { room: 0.03, cool: 3, floor: 0.015, chunk: 25 }), vH = sim(fee0, false, { memory: true });
     const last = R[n - 1], start = qty0 * R[s0].c + cash0, hold = qty0 * last.c + cash0;
     let peakH = 0, ddH = 0; for (let i = s0; i < n; i++) { const e = qty0 * R[i].c + cash0; peakH = Math.max(peakH, e); ddH = Math.max(ddH, 1 - e / peakH); }
     const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
@@ -3237,7 +3243,16 @@ async function runReplay() {
       ``,
       block("3. Same as 1, but never sells at a loss", vC),
       ``,
-      block("4. Same as 1, but skips buys with under 2% room to the ceiling and doesn't reverse within 3 days (test only, not live)", vD),
+      `Test versions, not live. Each is version 1 plus the changes named:`,
+      block("4. Skips buys with under 2% room to the ceiling; no reversing within 3 days", vD),
+      ``,
+      block("5. Same, but needs 3% room", vE),
+      ``,
+      block("6. Same, but needs 4% room", vF),
+      ``,
+      block("7. 3% room, and sells only 1.5%+ above break-even, in chunks of 25%+", vG),
+      ``,
+      block("8. Version 1 plus the Advisor's memory of your last sale and last call (never tested before)", vH),
       ``,
       `Chart and Bitcoin readings only. Past news, fear and greed and memory aren't included. Each call is carried out at the next day's open. A rough test, not proof.`,
     ].join("\n");
