@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.73</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.74</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.73";
+const APP_VERSION = "0.8.74";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2419,6 +2419,15 @@ function decide(o) {
     out.stop = Math.max(price - 2.5 * atr, sup ? sup - 0.5 * atr : 0);
     out.buyZone = sup || null; out.trimZone = res || null;
   }
+  // Orders you could place ahead of time: buy near support (or one ATR below price), sell near resistance, and a stop under the buy.
+  // Gain is after the fee on both sides.
+  {
+    const nearSup = sup && sup < price && price - sup <= 0.1 * price;
+    const buy = nearSup ? sup : price - atr;
+    const sell = res && res > buy ? res : buy + 2 * atr;
+    const stop = nearSup ? sup - 0.5 * atr : buy - 1.5 * atr;
+    out.plan = { buy, sell, stop, net: sell / buy * (1 - fee) * (1 - fee) - 1, atSupport: !!nearSup };
+  }
   // How strong the call is: for a sale this includes the profit-taking reasons above.
   const strength = out.action === "sell" ? Math.max(sellScore, -S) : Math.abs(S);
   out.confidence = strength >= 0.6 ? "strong" : strength >= 0.35 ? "moderate" : "weak";
@@ -3010,6 +3019,107 @@ function showReplay(msg) {
   }
   o.querySelector("p").textContent = msg;
 }
+// ---- Studies shown under the replay: how the calls did, Bitcoin's lead, and your own trades ----
+const med = (a) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const pcs = (v, d = 1) => (Number.isFinite(v) ? `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(d)}%` : "n/a");
+// What the price did after each kind of call, over several holding periods. A buy is carried out at the next bar's open.
+// Sell calls assume you hold a coin that is in profit, so they are not held back by the "don't sell at a loss" rule.
+function callStudy(R, reads, s0, fee, hs, unit) {
+  const n = R.length, g = { buy: [], sell: [], hold: [], all: [] };
+  for (let i = s0; i < n - 1; i++) {
+    const { chart, btc } = reads[i - s0];
+    const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty: 1000, cost: 1000 * R[i].c * 0.9, cash: 1000, fee, coin: "X" });
+    g[d.action].push(i); g.all.push(i);
+  }
+  const line = (name, ids) => {
+    if (!ids.length) return `  ${name}: none`;
+    const parts = hs.map((h) => {
+      const mv = ids.filter((i) => i + h <= n - 1).map((i) => R[i + h].c / R[i + 1].o - 1);
+      return mv.length >= 5 ? `${h}${unit} ${pcs(mv.reduce((a, b) => a + b, 0) / mv.length)} (${Math.round(mv.filter((x) => x > 0).length / mv.length * 100)}% up)` : `${h}${unit} n/a`;
+    });
+    return `  ${name} (${ids.length}): ${parts.join(" · ")}`;
+  };
+  return [line("After a buy call", g.buy), line("After a sell call", g.sell), line("After a hold", g.hold), line("Any time", g.all),
+    `  Price move only. A round trip costs ${(fee * 200).toFixed(1)}%, so a buy needs to beat that.`].join("\n");
+}
+// Days when Bitcoin moved sharply and the coin hadn't followed (under a third as far), and what the coin did next.
+function lagStudy(R, B, hs) {
+  const bm = new Map(B.map((r, j) => [r.t, j])), out = [];
+  const fwd = (ids, h) => { const mv = ids.filter((i) => i + h < R.length).map((i) => R[i + h].c / R[i].c - 1); return mv.length >= 5 ? { a: mv.reduce((x, y) => x + y, 0) / mv.length, up: mv.filter((x) => x > 0).length / mv.length, n: mv.length } : null; };
+  const all = R.map((_, i) => i);
+  for (const [w, thr, name] of [[1, 0.03, "in one day"], [3, 0.06, "over three days"]]) {
+    const up = [], down = [];
+    for (let i = w; i < R.length; i++) {
+      const j = bm.get(R[i].t), j0 = bm.get(R[i - w].t);
+      if (j == null || j0 == null || j - j0 !== w) continue;
+      const b = B[j].c / B[j0].c - 1, x = R[i].c / R[i - w].c - 1;
+      if (b >= thr && x <= b / 3) up.push(i); else if (b <= -thr && x >= b / 3) down.push(i);
+    }
+    const fmt = (label, ids) => ids.length < 5 ? `  ${label}: only ${ids.length} times` : `  ${label} (${ids.length} times): ` + hs.map((h) => { const f = fwd(ids, h); return f ? `${h}d ${pcs(f.a)} (${Math.round(f.up * 100)}% up)` : `${h}d n/a`; }).join(" · ");
+    out.push(`Bitcoin ${name} ${thr * 100}%+, coin under a third as far:`, fmt("Bitcoin up", up), fmt("Bitcoin down", down));
+  }
+  out.push("  Any day: " + hs.map((h) => { const f = fwd(all, h); return f ? `${h}d ${pcs(f.a)} (${Math.round(f.up * 100)}% up)` : `${h}d n/a`; }).join(" · "));
+  return out.join("\n");
+}
+// Your buys and sells set against the market at the time, using the daily candles.
+function ownStudy(sym, R, B) {
+  const list = trades.filter((t) => t.coin === sym && t.at).map((t) => ({ t, ts: Date.parse(t.at) / 1000 })).filter((x) => x.ts > R[0].t);
+  if (list.length < 3) return "Not enough of your own trades yet.";
+  const closes = R.map((r) => r.c), rsi = rsiA(closes, 14), bm = B ? new Map(B.map((r, j) => [r.t, j])) : null;
+  const last = R[R.length - 1];
+  const feat = ({ t, ts }) => {
+    let i = R.length - 1; while (i > 0 && R[i].t > ts) i--;
+    if (i < 31) return null;
+    const p = t.price, lo = Math.min(...R.slice(i - 30, i).map((r) => r.l)), hi = Math.max(...R.slice(i - 30, i).map((r) => r.h));
+    let btc = NaN; if (bm) { const j = bm.get(R[i - 1].t), j0 = bm.get(R[i - 2].t); if (j != null && j0 != null) btc = B[j].c / B[j0].c - 1; }
+    return { i, week: R[i - 1].c / R[i - 8].c - 1, pos: hi > lo ? Math.min(1, Math.max(0, (p - lo) / (hi - lo))) : 0.5, rsi: rsi[i - 1], btc, since: last.c / p - 1,
+      a1: i + 1 < R.length ? R[i + 1].c / p - 1 : NaN, a3: i + 3 < R.length ? R[i + 3].c / p - 1 : NaN, usd: t.qty * t.price };
+  };
+  const f = (side) => list.filter((x) => (x.t.side === "sell") === (side === "sell")).map((x) => ({ ...feat(x), when: x.ts })).filter((x) => x.i);
+  const buys = f("buy"), sells = f("sell");
+  const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+  const days = new Set(list.map((x) => new Date(x.ts * 1000).toDateString())).size;
+  const o = [`${list.length} trades on ${days} days (${buys.length} buys, ${sells.length} sells), ${new Date(Math.min(...list.map((x) => x.ts)) * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })} to ${new Date(Math.max(...list.map((x) => x.ts)) * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.`];
+  if (buys.length) {
+    o.push(`Your buys (${buys.length}): median size ${usd.format(med(buys.map((x) => x.usd)))}.`,
+      `  ${Math.round(buys.filter((x) => x.week < 0).length / buys.length * 100)}% came after a down week (median week ${pcs(med(buys.map((x) => x.week)))}).`,
+      `  Median spot in the 30-day range: ${Math.round(med(buys.map((x) => x.pos)) * 100)}% (0% is the low, 100% the high). RSI before: ${med(buys.map((x) => x.rsi)).toFixed(0)}.`,
+      Number.isFinite(med(buys.map((x) => x.btc))) ? `  Bitcoin's move the day before: median ${pcs(med(buys.map((x) => x.btc)))}.` : "",
+      `  Since you bought: ${Math.round(buys.filter((x) => x.since > 0).length / buys.length * 100)}% are above their buy price now, average ${pcs(avg(buys.map((x) => x.since)))}.`);
+  }
+  if (sells.length) {
+    o.push(`Your sells (${sells.length}): median size ${usd.format(med(sells.map((x) => x.usd)))}.`,
+      `  Median spot in the 30-day range: ${Math.round(med(sells.map((x) => x.pos)) * 100)}%. RSI before: ${med(sells.map((x) => x.rsi)).toFixed(0)}. Week before: ${pcs(med(sells.map((x) => x.week)))}.`,
+      `  Price after you sold: 1 day ${pcs(avg(sells.map((x) => x.a1).filter(Number.isFinite)))}, 3 days ${pcs(avg(sells.map((x) => x.a3).filter(Number.isFinite)))}, to now ${pcs(avg(sells.map((x) => x.since)))} (below zero means selling was well timed).`);
+  }
+  return o.filter(Boolean).join("\n");
+}
+// Hourly candles for the last ~90 days, in pages of 300, for the short-term (scalp) side.
+async function hourlyRows(sym, days) {
+  let rows = [], end = Date.now() / 1000;
+  const stop = end - (days + 14) * 86400;
+  while (end > stop) {
+    const from = end - 300 * 3600;
+    let part = null;
+    for (let a = 0; a < 3 && !part; a++) { try { part = await coinbaseCandles(sym, 3600, from, end); } catch (e) { await sleepMs(600 * (a + 1)); } }
+    if (!part) { if (!rows.length) throw new Error("hourly candles"); break; }
+    if (!part.length) break;
+    rows = mergeRows(rows, part); end = from;
+    await sleepMs(250);
+  }
+  return dailyRows(rows, 0);
+}
+async function scalpStudy(sym, fee, status) {
+  const H = await hourlyRows(sym, 90), n = H.length;
+  const s0 = Math.max(300, n - 90 * 24);
+  if (n - s0 < 240) throw new Error("not enough hourly prices");
+  const reads = [];
+  for (let i = s0; i < n - 1; i++) {
+    reads.push({ chart: readChart(sigSeries(H.slice(Math.max(0, i - 399), i + 1)), sym), btc: null });
+    if ((i - s0) % 24 === 0) { status(`Reading ${sym} hour by hour: ${i - s0 + 1} of ${n - 1 - s0}…`); await sleepMs(0); }
+  }
+  return `${n - 1 - s0} hours, ${new Date(H[s0].t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })} to ${new Date(H[n - 1].t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n` + callStudy(H, reads, s0, fee, [1, 4, 12, 24, 72], "h");
+}
 async function runReplay() {
   if (replayBusy) { showReplay(replayText); return; }
   const sym = chartSym;
@@ -3069,7 +3179,7 @@ async function runReplay() {
       `${name}: ${usd.format(v.fin)} (${pc(v.fin / start - 1)}). Worst drop ${(v.ddA * 100).toFixed(0)}%.`,
       `  ${v.buys} buys, ${v.sells} sells. ${v.sells ? `${v.wins} sells in profit (${Math.round(v.wins / v.sells * 100)}%), average ${pc(v.gainSum / v.sells)}, best ${pc(v.bestG)}, worst ${pc(v.worstG)}. Held about ${(v.holdSum / v.sells).toFixed(0)} days before a sell.` : "No sells."}`,
     ].join("\n");
-    showReplay([
+    const mainText = [
       `Replay of ${sym}, ${day(R[s0].t)} to ${day(last.t)} (${days} days).`,
       `Start: ${qtyRound.format(qty0)} ${sym} bought at ${fmtP(R[s0].c)}${cash0 > 0 ? ` plus ${usd.format(cash0)} cash` : ""}, worth ${usd.format(start)}.`,
       `Just holding: ${usd.format(hold)} (${pc(hold / start - 1)}). Worst drop ${(ddH * 100).toFixed(0)}%.`,
@@ -3081,7 +3191,17 @@ async function runReplay() {
       block("3. Same as 1, but never sells at a loss", vC),
       ``,
       `Chart and Bitcoin readings only. Past news, fear and greed and memory aren't included. Each call is carried out at the next day's open. A rough test, not proof.`,
-    ].join("\n"));
+    ].join("\n");
+    // The studies add to the same popup as each one finishes. A failure in one leaves the rest.
+    const extra = [];
+    const push = (title, body) => { extra.push(`${title}\n${body}`); showReplay(mainText + "\n\n" + extra.join("\n\n")); };
+    showReplay(mainText + "\n\nRunning the studies…"); await sleepMs(0);
+    const tryStudy = async (title, fn) => { try { push(title, await fn()); } catch (e) { push(title, `Couldn't run: ${e.message || e}`); } };
+    await tryStudy("YOUR TRADES", () => ownStudy(sym, R, B));
+    await tryStudy("HOW THE DAILY CALLS DID (swing, days held)", () => callStudy(R, reads, s0, fee0, [1, 3, 7, 10, 30], "d"));
+    if (B) await tryStudy("BITCOIN MOVES, COIN HASN'T", () => lagStudy(R, B, [1, 3, 7]));
+    showReplay(mainText + "\n\n" + extra.join("\n\n") + "\n\nReading hourly prices for the short-term side…"); await sleepMs(0);
+    await tryStudy("HOW THE HOURLY CALLS DID (scalp, hours held)", () => scalpStudy(sym, fee0, (m) => showReplay(mainText + "\n\n" + extra.join("\n\n") + "\n\n" + m)));
   } catch (e) {
     showReplay(`Couldn't run the replay: ${e.message || e}. Try again in a minute.`);
   } finally { replayBusy = false; }
@@ -3223,14 +3343,18 @@ function renderSignals() {
   const lean = d.S >= 0.25 ? "Leans buy" : d.S <= -0.25 ? "Leans sell" : "Neutral";
   const confText = (d.action === "hold" ? lean : `${d.confidence[0].toUpperCase() + d.confidence.slice(1)} signal`) + ` · ${d.bull} bullish, ${d.bear} bearish`;
   const conf = text("span", "sigConf", confText);
+  const pl = d.plan;
+  const planLine = text("span", "sigLine sigZones", pl.net >= 0.01
+    ? `Orders: buy at ${fmtP(pl.buy)}${pl.atSupport ? " (support)" : ""} · sell at ${fmtP(pl.sell)} (+${(pl.net * 100).toFixed(1)}% after fees) · stop ${fmtP(pl.stop)}`
+    : `Orders: the gap between ${fmtP(pl.buy)} and ${fmtP(pl.sell)} is only ${pl.net >= 0 ? "+" : "−"}${Math.abs(pl.net * 100).toFixed(1)}% after fees. Wait for a wider range.`);
   if (d.action === "sell") {
     setSig(`Sell ${d.pct}% of your ${sym}`, "sell", [
       plain(`About ${qtyRound.format(d.qtyOut)} ${sym} ≈ `), bold(usd.format(d.proceeds)), plain(" after fees, "),
-      bold(signed(d.profit)), plain(` ${d.profit >= 0 ? "profit" : "loss"}. Stop for the rest ${fmtP(d.stop)}${d.target ? ` · Next target ${fmtP(d.target)}` : ""}.`), conf]);
+      bold(signed(d.profit)), plain(` ${d.profit >= 0 ? "profit" : "loss"}. Stop for the rest ${fmtP(d.stop)}${d.target ? ` · Next target ${fmtP(d.target)}` : ""}.`), planLine, conf]);
   } else if (d.action === "buy") {
     setSig(`Buy with ${d.pct}% of your cash`, "buy", [
       bold(usd.format(d.spend)), plain(` ≈ ${qtyRound.format(d.qtyIn)} ${sym} after fees. Stop ${fmtP(d.stop)} · Target ${fmtP(d.target)} (${d.rr.toFixed(1)} to 1).`),
-      plain(d.stretched ? ` Price is stretched, so this is half size; add more on a pullback near ${fmtP(chart.sma20)}.` : ""), conf]);
+      plain(d.stretched ? ` Price is stretched, so this is half size; add more on a pullback near ${fmtP(chart.sma20)}.` : ""), planLine, conf]);
   } else {
     let why;
     if (d.waitNews) why = "Signals lean buy, but major bad news is out. Waiting is safer.";
@@ -3238,11 +3362,7 @@ function renderSignals() {
     else if (d.S <= -0.25 && !(h.qty > 0)) why = `Signals lean sell, and you hold no ${sym}.`;
     else if (d.S <= -0.25 && !d.inProfit) why = "Signals lean sell, but not strongly enough to sell at a loss.";
     else why = "Nothing strong either way.";
-    const zoneParts = [d.buyZone ? `Buy near ${fmtP(d.buyZone)}` : "", d.trimZone ? `Trim near ${fmtP(d.trimZone)}` : "", d.stop ? `Stop ${fmtP(d.stop)}` : ""].filter(Boolean);
-    // One line when it fits; on a narrow screen with big prices it wraps between the items, never inside one.
-    const zones = text("span", "sigLine sigZones", "");
-    zoneParts.forEach((z, i) => { if (i) zones.append(document.createTextNode(" · ")); zones.append(text("span", "sigZone", z)); });
-    setSig("Hold", "", [text("span", "sigLine", why), ...(zoneParts.length ? [zones] : []), conf]);
+    setSig("Hold", "", [text("span", "sigLine", why), planLine, conf]);
   }
 
   // The mood line: trend, fear and greed, news.
