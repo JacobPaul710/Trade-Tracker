@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.70</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.71</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1511,7 +1511,8 @@ function summarize(list) {
   const sales = {};
   const ordered = [...list].sort((a, b) => (a.at || "").localeCompare(b.at || "") || (a.made || "").localeCompare(b.made || ""));
   for (const t of ordered) {
-    by[t.coin] ??= { qty: 0, cost: 0 };
+    // real: profit from sales since this position was last empty. A position that was sold out and bought again starts over, so old trades don't count.
+    by[t.coin] ??= { qty: 0, cost: 0, real: 0, peak: 0 };
     const h = by[t.coin];
     if (t.side === "sell") {
       const avg = h.qty > 0 ? h.cost / h.qty : 0;
@@ -1521,11 +1522,14 @@ function summarize(list) {
       realized += pl;
       h.qty -= t.qty;
       h.cost -= costOut;
-      if (h.qty <= 1e-9) { h.qty = 0; h.cost = 0; }
+      h.real += pl;
+      // Sold out, or left with a speck (under half a percent of the most held) from rounding: the position is closed and the next buy starts a new one.
+      if (h.qty <= 1e-9 || h.qty < 0.005 * h.peak) { h.qty = 0; h.cost = 0; h.real = 0; h.peak = 0; }
     } else {
       total += buyCost(t);
       h.qty += t.qty;
       h.cost += buyCost(t);
+      h.peak = Math.max(h.peak, h.qty);
     }
   }
   for (const c of Object.keys(by)) if (by[c].qty === 0) delete by[c];
@@ -1642,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.70";
+const APP_VERSION = "0.8.71";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3365,7 +3369,7 @@ function render() {
 
   // Break-even price for the latest coin: the price at which the coins still held, plus what was realized, come out even.
   {
-    const realSym = sym ? trades.filter((t) => t.coin === sym && t.side === "sell").reduce((s, t) => s + (sales[t.id] || 0), 0) : 0;
+    const realSym = avgRow ? avgRow.real : 0; // Profit from sales of this position only, not from earlier positions that were sold out.
     el.beLabel.textContent = "Break-even price";
     // If sales have already paid back everything still invested, any price is a gain, so break-even is $0 and never negative.
     const be = avgRow && avgRow.qty > 0 ? (avgRow.cost - realSym) / avgRow.qty : NaN;
