@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.89</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.90</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.89";
+const APP_VERSION = "0.8.90";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3086,8 +3086,8 @@ function showReplay(msg) {
     rb.type = "button"; rb.className = "btn"; rb.textContent = "Range test"; rb.style.marginRight = "8px";
     rb.addEventListener("click", () => runRange(false));
     const rh = document.createElement("button");
-    rh.type = "button"; rh.className = "btn"; rh.textContent = "Hourly range"; rh.style.marginRight = "8px";
-    rh.addEventListener("click", () => runRange(true));
+    rh.type = "button"; rh.className = "btn"; rh.textContent = "XLM chart test"; rh.style.marginRight = "8px";
+    rh.addEventListener("click", runXlmChart);
     card.append(p, rh, c, b); o.append(card); document.body.append(o);
   }
   o.querySelector("p").textContent = msg;
@@ -3522,7 +3522,146 @@ async function runRange(hourly) {
   } catch (e) { show(`Couldn't run the range test: ${e.message || e}.`); }
   finally { blindBusy = false; }
 }
-document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap Hourly range to run the test. It takes several minutes. Then tap Copy all."));
+// ---- XLM chart test: the hourly range rules (version 1, cut the loss at a break) on a random 5-day stretch of XLM,
+// drawn on 1-minute candles with every buy and sell marked. Rules are the same as the Hourly range test; only the view is new.
+async function runXlmChart() {
+  if (blindBusy || replayBusy) { showReplay(replayText + "\n\nA test is already running. Wait for it to finish."); return; }
+  blindBusy = true;
+  const sym = "XLM", fee = feeRate().rate, WN = 48, NETMIN = 0.02, BRK = 1;
+  const WARM = 2 * 86400, SPAN = 5 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
+  const earliest = now - 365 * 86400, latest = now - 3600 - WARM - SPAN;
+  const start = Math.floor((earliest + Math.random() * (latest - earliest)) / 3600) * 3600, end = start + WARM + SPAN;
+  const fmt = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+  const p4 = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
+  try {
+    // 1-minute candles, 300 per request.
+    let raw = [], to = end; const pages = Math.ceil((end - start) / 18000); let k = 0;
+    while (to > start) {
+      const from = Math.max(start, to - 18000);
+      showReplay(`XLM chart test: loading 1-minute candles, part ${++k} of ${pages}…`);
+      let part = null;
+      for (let a = 0; a < 3 && !part; a++) { try { part = await coinbaseCandles(sym, 60, from, to); } catch (e) { await sleepMs(700 * (a + 1)); } }
+      if (!part) throw new Error("couldn't load 1-minute candles");
+      raw = mergeRows(raw, part); to = from; await sleepMs(200);
+    }
+    const M = dailyRows(raw, 0).filter((r) => r.t >= start && r.t < end);
+    if (M.length < 2000) throw new Error(`only ${M.length} 1-minute candles came back`);
+    // Hourly candles built from the minutes; the rules read these, exactly as in the Hourly range test.
+    const H = [];
+    for (const r of M) {
+      const ht = Math.floor(r.t / 3600) * 3600, last = H[H.length - 1];
+      if (last && last.t === ht) { last.h = Math.max(last.h, r.h); last.l = Math.min(last.l, r.l); last.c = r.c; }
+      else H.push({ t: ht, o: r.o, h: r.h, l: r.l, c: r.c });
+    }
+    const detect = (i) => {
+      if (i < WN - 1) return { ok: false };
+      const W = H.slice(i - (WN - 1), i + 1);
+      const floor = Math.min(...W.map((r) => r.l)), ceil = Math.max(...W.map((r) => r.h));
+      if (!(floor > 0) || !(ceil > floor)) return { ok: false };
+      const span = ceil - floor, lowZ = floor + 0.1 * span, highZ = ceil - 0.1 * span;
+      let tl = 0, th = 0, lastL = -9, lastH = -9;
+      W.forEach((r, j) => { if (r.l <= lowZ && j - lastL >= 3) { tl++; lastL = j; } if (r.h >= highZ && j - lastH >= 3) { th++; lastH = j; } });
+      const net = ceil * (1 - fee) / (floor * (1 + fee)) - 1;
+      return { ok: net > NETMIN && tl >= 2 && th >= 2, floor, ceil };
+    };
+    const from = Math.max(WN, H.findIndex((r) => r.t >= start + WARM)), last = H.length - 1;
+    let pool = 300, res = 700, rq = 0, rc = 0, rangeLive = false, lastFloor = 0;
+    const ev = [], bands = [];
+    const sell = (px, t, why) => { const got = rq * px * (1 - fee); ev.push({ t, px, side: "sell", why, usd: got, pl: got - rc }); pool += got; rq = 0; rc = 0; };
+    for (let i = from; i < last; i++) {
+      const rg = detect(i), c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t;
+      if (rg.ok) bands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: rg.floor, ceil: rg.ceil });
+      if ((rangeLive || rq > 0) && lastFloor && c < lastFloor * BRK) { if (rq > 0) sell(px, ft, "cut: closed under the floor"); rangeLive = false; }
+      if (rg.ok) { rangeLive = true; lastFloor = rg.floor; } else if (rangeLive && !(c < lastFloor * BRK)) rangeLive = false;
+      const slowing = i >= 2 && H[i].h < H[i - 1].h && H[i - 1].h < H[i - 2].h;
+      if (rq > 0 && slowing && px * (1 - fee) / (rc / rq) - 1 > 0) sell(px, ft, "momentum turned, took the profit");
+      if (rg.ok) {
+        const pos = (c - rg.floor) / (rg.ceil - rg.floor), green = c > H[i].o;
+        if (rq > 0 && (pos >= 0.9 || (pos >= 0.6 && slowing)) && px * (1 - fee) / (rc / rq) - 1 >= 0.01) sell(px, ft, "near the ceiling");
+        else if (pos <= 0.25 && green && pool > 1) { const sp = pool / 2; pool -= sp; rq += sp * (1 - fee) / px; rc += sp; ev.push({ t: ft, px, side: "buy", why: "near the floor, green candle", usd: sp }); }
+      }
+    }
+    const fin = pool + res + rq * H[last].c, sells = ev.filter((e) => e.side === "sell");
+    const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => /^cut/.test(e.why));
+    const lines = [`XLM chart test, rules as of version ${APP_VERSION} (Hourly range, version 1: cut the loss at a break). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
+      `Random stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (5 days), after 2 days to read the first range. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
+      `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} cuts (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).${rq > 0 ? ` ${usd.format(rq * H[last].c)} still held.` : ""}`,
+      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades.`,
+      "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${e.pl >= 0 ? "+" : "−"}${usd.format(Math.abs(e.pl))})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
+    showReplay(lines.join("\n\n").replace("\n\nTRADES\n\n", "\n\nTRADES\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
+    drawXlmChart(M, ev, bands, H[from].t);
+  } catch (e) { showReplay(`Couldn't run the XLM chart test: ${e.message || e}.`); }
+  finally { blindBusy = false; }
+}
+function drawXlmChart(M, ev, bands, t0) {
+  const card = document.querySelector("#replayPop .replayCard");
+  if (!card) return;
+  card.style.maxWidth = "min(1100px, 100%)";
+  card.querySelector(".xlmChart")?.remove();
+  const box = document.createElement("div"); box.className = "xlmChart";
+  const cv = document.createElement("canvas"); cv.style.cssText = "width:100%;height:320px;display:block;touch-action:none;border:1px solid var(--line);border-radius:10px";
+  const bar = document.createElement("div"); bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px";
+  const mk = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.addEventListener("click", fn); bar.append(b); return b; };
+  box.append(cv, bar);
+  card.querySelector("p").before(box);
+  const n = M.length, idx = (t) => { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (M[m].t < t) lo = m + 1; else hi = m; } return lo; };
+  const marks = ev.map((e) => ({ ...e, i: idx(e.t) }));
+  let view = 240, left = Math.max(0, (marks.length ? marks[0].i : idx(t0)) - 60), cur = -1;
+  const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue("--ink").trim() || "#222", line = css.getPropertyValue("--line").trim() || "#ccc";
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Ht = cv.clientHeight;
+    if (!W) return;
+    cv.width = W * dpr; cv.height = Ht * dpr;
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Ht);
+    view = Math.max(30, Math.min(n, view)); left = Math.max(0, Math.min(n - view, left));
+    const a = Math.floor(left), b = Math.min(n, a + view), padR = 56, padB = 22, cw = (W - padR) / view;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = a; i < b; i++) { lo = Math.min(lo, M[i].l); hi = Math.max(hi, M[i].h); }
+    const pad = (hi - lo) * 0.12 || hi * 0.01; lo -= pad; hi += pad;
+    const y = (p) => (hi - p) / (hi - lo) * (Ht - padB), x = (i) => (i - left + 0.5) * cw;
+    g.font = "11px system-ui, sans-serif"; g.fillStyle = ink; g.strokeStyle = line; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) { const p = lo + (hi - lo) * k / 4, yy = y(p); g.globalAlpha = 0.35; g.beginPath(); g.moveTo(0, yy); g.lineTo(W - padR, yy); g.stroke(); g.globalAlpha = 1; g.fillText("$" + p.toFixed(p < 1 ? 4 : 2), W - padR + 4, yy + 4); }
+    const step = Math.max(1, Math.ceil(view / Math.max(2, (W - padR) / 90)));
+    for (let i = a; i < b; i += step) g.fillText(new Date(M[i].t * 1000).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }), x(i) - 20, Ht - 6);
+    g.save(); g.setLineDash([4, 3]);
+    for (const bd of bands) {
+      const i0 = idx(bd.t0), i1 = idx(bd.t1); if (i1 < a || i0 > b) continue;
+      g.strokeStyle = "#1a9e5c"; g.beginPath(); g.moveTo(x(i0), y(bd.floor)); g.lineTo(x(i1), y(bd.floor)); g.stroke();
+      g.strokeStyle = "#d64545"; g.beginPath(); g.moveTo(x(i0), y(bd.ceil)); g.lineTo(x(i1), y(bd.ceil)); g.stroke();
+    }
+    g.restore();
+    const bw = Math.max(1, cw * 0.7);
+    for (let i = a; i < b; i++) {
+      const r = M[i], up = r.c >= r.o; g.strokeStyle = g.fillStyle = up ? "#1a9e5c" : "#d64545";
+      g.beginPath(); g.moveTo(x(i), y(r.h)); g.lineTo(x(i), y(r.l)); g.stroke();
+      const t = y(Math.max(r.o, r.c)), h = Math.max(1, Math.abs(y(r.o) - y(r.c))); g.fillRect(x(i) - bw / 2, t, bw, h);
+    }
+    for (const m of marks) {
+      if (m.i < a || m.i >= b) continue;
+      const xx = x(m.i), buy = m.side === "buy", col = buy ? "#1a9e5c" : m.pl >= 0 ? "#2f6fdb" : "#d64545";
+      const yy = buy ? y(M[m.i].l) + 8 : y(M[m.i].h) - 8, s = 7;
+      g.fillStyle = col; g.beginPath();
+      if (buy) { g.moveTo(xx, yy); g.lineTo(xx - s, yy + s * 1.5); g.lineTo(xx + s, yy + s * 1.5); } else { g.moveTo(xx, yy); g.lineTo(xx - s, yy - s * 1.5); g.lineTo(xx + s, yy - s * 1.5); }
+      g.fill();
+      g.fillStyle = ink; g.fillText(buy ? "Buy" : `${m.pl >= 0 ? "+" : "−"}$${Math.abs(m.pl).toFixed(2)}`, xx + 9, buy ? yy + 12 : yy - 4);
+    }
+  };
+  mk("Zoom in", () => { const c = left + view / 2; view /= 2; left = c - view / 2; draw(); });
+  mk("Zoom out", () => { const c = left + view / 2; view *= 2; left = c - view / 2; draw(); });
+  mk("◀ Trade", () => { if (!marks.length) return; cur = Math.max(0, cur - 1); left = marks[cur].i - view / 2; draw(); });
+  mk("Trade ▶", () => { if (!marks.length) return; cur = Math.min(marks.length - 1, cur + 1); left = marks[cur].i - view / 2; draw(); });
+  mk("All 5 days", () => { left = idx(t0); view = n - left; draw(); });
+  let dragX = null;
+  cv.addEventListener("pointerdown", (e) => { dragX = e.clientX; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", (e) => { if (dragX === null) return; left -= (e.clientX - dragX) / (cv.clientWidth - 56) * view; dragX = e.clientX; draw(); });
+  cv.addEventListener("pointerup", () => { dragX = null; });
+  cv.addEventListener("pointercancel", () => { dragX = null; });
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); const c = left + view / 2; view *= e.deltaY > 0 ? 1.25 : 0.8; left = c - view / 2; draw(); }, { passive: false });
+  window.addEventListener("resize", draw);
+  requestAnimationFrame(draw);
+}
+document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It loads a random 5 days of XLM 1-minute candles (under a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
