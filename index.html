@@ -334,8 +334,10 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Market value</span><strong id="marketUsd">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="mktLabel">Market price</span><strong id="mktPrice">Waiting for prices</strong></div>
       <div class="metric"><span class="label" id="avgLabel">Average entry</span><strong id="avgPrice">Waiting…</strong></div>
+      <div class="metric"><span class="label" id="beLabel">Break-even price</span><strong id="breakEven">Waiting…</strong></div>
       <div class="metric"><span class="label">Buy to match current</span><strong id="neededAmt">Waiting…</strong></div>
       <div class="metric"><span class="label">Unrealized P/L</span><strong id="unrealUsd">$0.00</strong></div>
+      <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
     </div>
     <button type="button" class="fine priceNote" id="priceNote" aria-live="polite" aria-label="Refresh prices"><span class="cbLogo" aria-hidden="true">C</span><span id="priceNoteText"></span></button>
   </section>
@@ -491,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.72</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.73</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -525,10 +527,10 @@ const signed = (n) => (n >= 0 ? "+" : "−") + usd.format(Math.abs(n));
 const pctText = (n) => (n >= 0 ? "+" : "−") + Math.abs(n * 100).toFixed(1) + "%";
 const $ = (id) => document.getElementById(id);
 const el = {
-  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), sideBuy: $("sideBuy"), sideSell: $("sideSell"), previewLabel: $("previewLabel"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), histBuy: $("histBuy"), histSell: $("histSell"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
+  mic: $("mic"), micHint: $("micHint"), heard: $("heard"), sizes: $("sizes"), chartBox: $("chartBox"), portBox: $("portBox"), portSum: $("portSum"), avgLabel: $("avgLabel"), avgPrice: $("avgPrice"), realizedUsd: $("realizedUsd"), sideBuy: $("sideBuy"), sideSell: $("sideSell"), previewLabel: $("previewLabel"), neededAmt: $("neededAmt"), verBtn: $("verBtn"), verState: $("verState"), toast: $("toast"), histBuy: $("histBuy"), histSell: $("histSell"), utter: $("utter"), coin: $("coin"), qty: $("qty"), price: $("price"), fee: $("fee"),
   moreBuys: $("moreBuys"), moreSum: $("moreSum"), tradesMore: $("tradesMore"),
   preview: $("preview"), save: $("save"), clear: $("clear"), status: $("status"), trades: $("trades"),
-  totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"), unrealUsd: $("unrealUsd"),
+  totalUsd: $("totalUsd"), coinsHeld: $("coinsHeld"), mktLabel: $("mktLabel"), mktPrice: $("mktPrice"), unrealUsd: $("unrealUsd"), beLabel: $("beLabel"), breakEven: $("breakEven"),
   marketUsd: $("marketUsd"), priceNote: $("priceNote"), priceNoteText: $("priceNoteText"),
   liveBadge: $("liveBadge"), liveText: $("liveText"), notice: $("notice"), entry: $("entry"),
   when: $("when"), staging: $("staging"), stageBox: $("stageBox"), saveAll: $("saveAll"), discardAll: $("discardAll"),
@@ -1644,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.72";
+const APP_VERSION = "0.8.73";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3312,6 +3314,9 @@ function render() {
   el.histBuy.textContent = `Buy (${buyCount})`; el.histSell.textContent = `Sell (${sellCount})`;
   el.histBuy.setAttribute("aria-pressed", String(histSide === "buy")); el.histSell.setAttribute("aria-pressed", String(histSide === "sell"));
   const { by, total, realized, sales } = summarize(trades);
+  // Realized P/L, with its percent of everything paid in.
+  el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
+  el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
   el.totalUsd.textContent = usd.format(Object.values(by).reduce((sum, h) => sum + h.cost, 0));
   el.coinsHeld.textContent = qtyFmt.format(by.XLM?.qty || 0);
   // The fourth tile: the market price of the coin in the most recent buy.
@@ -3360,6 +3365,15 @@ function render() {
   const avgRow = sym && by[sym] ? by[sym] : null;
   el.avgLabel.textContent = "Average entry";
   el.avgPrice.textContent = avgRow ? usdSix.format(avgRow.cost / avgRow.qty) : "—";
+
+  // Break-even price for the latest coin: the price at which the coins still held, plus what was realized, come out even.
+  {
+    const realSym = avgRow ? avgRow.real : 0; // Profit from sales of this position only, not from earlier positions that were sold out.
+    el.beLabel.textContent = "Break-even price";
+    // If sales have already paid back everything still invested, any price is a gain, so break-even is $0 and never negative.
+    const be = avgRow && avgRow.qty > 0 ? (avgRow.cost - realSym) / avgRow.qty : NaN;
+    el.breakEven.textContent = !Number.isFinite(be) ? "—" : be <= 0 ? usd.format(0) : usdSix.format(be);
+  }
 
   el.trades.replaceChildren();
   el.tradesMore.replaceChildren();
