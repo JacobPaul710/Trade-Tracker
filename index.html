@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.84</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.85</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.84";
+const APP_VERSION = "0.8.85";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3195,6 +3195,7 @@ async function scalpStudy(sym, fee, status) {
 }
 async function runReplay() {
   if (replayBusy) { showReplay(replayText); return; }
+  if (blindBusy) { showReplay(replayText + "\n\nA test is running. Open this again when it finishes."); return; }
   const sym = chartSym;
   if (!sym) { showReplay("Add a buy first, so the replay knows which coin to use."); return; }
   replayBusy = true;
@@ -3348,7 +3349,7 @@ async function runReplay() {
 // Each test starts with $500 in the coin and $500 cash, the same for just holding.
 let blindBusy = false;
 async function runBlind() {
-  if (blindBusy) return;
+  if (blindBusy || replayBusy) { showReplay(replayText + (blindBusy ? "\n\nA test is already running. Wait for it to finish." : "\n\nThe replay is still running. Wait for it to finish, then tap again.")); return; }
   blindBusy = true;
   const fee = feeRate().rate, nowSec = Date.now() / 1000, seenStart = nowSec - 1095 * 86400;
   const out = [`Blind test. Rules frozen as of version ${APP_VERSION}; fees ${(fee * 100).toFixed(2)}% each way. Start: $500 in the coin plus $500 cash.`];
@@ -3423,7 +3424,7 @@ async function runBlind() {
 //   half the reserve buys more, lowering the average, and the bag sells in full once it nets 1% after fees; if it is down 25% it is sold.
 //  Bitcoin version (2): also needs Bitcoin to close up on a buy day and down on a sell day, as a sign it is turning too.
 async function runRange(hourly) {
-  if (blindBusy) return;
+  if (blindBusy || replayBusy) { showReplay(replayText + (blindBusy ? "\n\nA test is already running. Wait for it to finish." : "\n\nThe replay is still running. Wait for it to finish, then tap again.")); return; }
   blindBusy = true;
   const fee = feeRate().rate, nowSec = Date.now() / 1000, seenStart = nowSec - 1095 * 86400;
   // Hourly version (fixed before any results): ranges are read from the last 48 hours, must net 2% after fees, and break at a close 2% under the floor.
