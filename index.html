@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.86</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.88</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.86";
+const APP_VERSION = "0.8.88";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3427,26 +3427,29 @@ async function runRange(hourly) {
   if (blindBusy || replayBusy) { showReplay(replayText + (blindBusy ? "\n\nA test is already running. Wait for it to finish." : "\n\nThe replay is still running. Wait for it to finish, then tap again.")); return; }
   blindBusy = true;
   const fee = feeRate().rate, nowSec = Date.now() / 1000, seenStart = nowSec - 1095 * 86400;
-  // Hourly version (fixed before any results): ranges are read from the last 48 hours, must net 2% after fees, and break at a close 2% under the floor.
+  // Hourly version: ranges are read from the last 48 hours, and break at a close 2% under the floor.
   // Everything else is the same as the daily version. Tested on the last 12 months, plus the year before for XLM.
   const seed = (Math.random() * 1e6) | 0;
   let rs = seed;
   const rnd = () => { rs = (rs * 1664525 + 1013904223) % 4294967296; return rs / 4294967296; };
-  const WN = hourly ? 48 : 30, NETMIN = hourly ? 0.02 : 0.03, BRK = hourly ? 0.98 : 0.97;
+  const WN = hourly ? 48 : 30, NETMIN = 0, BRK = hourly ? 0.98 : 0.97;
   const out = [`${hourly ? "Hourly range test" : "Range test"}, rules fixed as of version ${APP_VERSION}; fees ${(fee * 100).toFixed(2)}% each way. Start: $1,000 in cash, 30% range pool and 70% reserve. ${hourly ? "Hourly" : "Daily"} candles, next-bar open fills. Doing nothing would score 0%. Each coin is tested on a randomly placed ${hourly ? "90-day" : "12-month"} stretch (random seed ${seed}), different every run.`];
   const show = (m) => showReplay(out.join("\n\n") + (m ? "\n\n" + m : ""));
   const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" });
   const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+  // Range (your definition, fixed before any run): the floor is the lowest low and the ceiling the highest high of the last WN candles.
+  // It counts as a range when price touched the floor twice and the ceiling twice (a touch = a candle within the outer tenth of the gap,
+  // at least 3 candles after the last touch), and the gap clears the fees both ways (net profit above zero).
   const detect = (R, i) => {
     if (i < WN - 1) return { ok: false };
-    const W = R.slice(i - (WN - 1), i + 1), cs = W.map((r) => r.c).sort((a, b) => a - b), q = Math.round(WN * 0.1);
-    const floor = cs[q], ceil = cs[WN - 1 - q];
+    const W = R.slice(i - (WN - 1), i + 1);
+    const floor = Math.min(...W.map((r) => r.l)), ceil = Math.max(...W.map((r) => r.h));
     if (!(floor > 0) || !(ceil > floor)) return { ok: false };
-    const span = ceil - floor, lowZ = floor + 0.2 * span, highZ = ceil - 0.2 * span;
+    const span = ceil - floor, lowZ = floor + 0.1 * span, highZ = ceil - 0.1 * span;
     let tl = 0, th = 0, lastL = -9, lastH = -9;
-    W.forEach((r, k) => { if (r.c <= lowZ && k - lastL >= 3) { tl++; lastL = k; } if (r.c >= highZ && k - lastH >= 3) { th++; lastH = k; } });
-    const net = ceil * (1 - fee) / (floor * (1 + fee)) - 1, drift = Math.abs(W[WN - 1].c / W[0].c - 1);
-    return { ok: net >= NETMIN && tl >= 2 && th >= 2 && drift < 0.5 * (ceil / floor - 1), floor, ceil };
+    W.forEach((r, k) => { if (r.l <= lowZ && k - lastL >= 3) { tl++; lastL = k; } if (r.h >= highZ && k - lastH >= 3) { th++; lastH = k; } });
+    const net = ceil * (1 - fee) / (floor * (1 + fee)) - 1;
+    return { ok: net > NETMIN && tl >= 2 && th >= 2, floor, ceil };
   };
   const sim = (R, B, from, to, useBtc, cut) => {
     let pool = 300, res = 700, rq = 0, rc = 0, bq = 0, bc = 0, rangeLive = false, lastFloor = 0;
