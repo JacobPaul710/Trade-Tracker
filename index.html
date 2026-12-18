@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.82</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.83</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.82";
+const APP_VERSION = "0.8.83";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3413,12 +3413,12 @@ async function runBlind() {
 //   ceiling nets at least 3% after fees on both sides, price touched the bottom fifth and the top fifth at least twice each (touches 3+ days
 //   apart), and the 30-day drift is under half the range.
 //  Money: 30% of the start is the range pool and 70% the reserve. Inside a range, the pool buys half its cash when price is in the bottom
-//   quarter and the day closes green, and sells everything when price is in the top quarter and the day closes down (or in the top tenth),
-//   but only when the sale nets at least 1% after fees.
-//  Break: a close 3% under the floor. The range holdings move to the bag and the range is over. When a new range is confirmed and price is in its
-//   bottom quarter on a green day, half the reserve buys more of the bag, lowering its average. The bag sells in full once it nets 1% after fees.
-//  Exit: if the bag is down 25% from its average it is sold.
-//  Bitcoin version: also needs Bitcoin to close up on a buy day and down on a sell day, as a sign it is turning too.
+//   quarter and the day closes green. It sells everything once price is past 60% of the range and the last three candles have each made a
+//   lower high (momentum slowing), or at 90% of the range regardless, but only when the sale nets at least 1% after fees.
+//  Break: a close 3% under the floor. Version 1 and 2 sell the range holdings at once for the small loss and wait for a new range, keeping the
+//   reserve untouched. Version 3 keeps them as a bag instead: when a new range is confirmed and price is in its bottom quarter on a green day,
+//   half the reserve buys more, lowering the average, and the bag sells in full once it nets 1% after fees; if it is down 25% it is sold.
+//  Bitcoin version (2): also needs Bitcoin to close up on a buy day and down on a sell day, as a sign it is turning too.
 async function runRange() {
   if (blindBusy) return;
   blindBusy = true;
@@ -3438,14 +3438,17 @@ async function runRange() {
     const net = ceil * (1 - fee) / (floor * (1 + fee)) - 1, drift = Math.abs(W[29].c / W[0].c - 1);
     return { ok: net >= 0.03 && tl >= 2 && th >= 2 && drift < 0.5 * (ceil / floor - 1), floor, ceil };
   };
-  const sim = (R, B, from, to, useBtc) => {
+  const sim = (R, B, from, to, useBtc, cut) => {
     let pool = 300, res = 700, rq = 0, rc = 0, bq = 0, bc = 0, rangeLive = false, lastFloor = 0;
-    let trips = 0, breaks = 0, stops = 0, bagSales = 0, peak = 0, dd = 0;
+    let trips = 0, breaks = 0, stops = 0, bagSales = 0, cuts = 0, lossSum = 0, peak = 0, dd = 0;
     const bm = B ? new Map(B.map((r, j) => [r.t, j])) : null;
     const btcDir = (i) => { if (!bm) return 0; const j = bm.get(R[i].t), j0 = bm.get(R[i - 1].t); return j == null || j0 == null ? 0 : Math.sign(B[j].c - B[j0].c); };
     for (let i = from; i < to; i++) {
       const rg = detect(R, i), c = R[i].c, px = R[i + 1].o > 0 ? R[i + 1].o : c;
-      if (rangeLive && lastFloor && c < lastFloor * 0.97) { bq += rq; bc += rc; rq = 0; rc = 0; rangeLive = false; breaks++; }
+      if ((rangeLive || rq > 0) && lastFloor && c < lastFloor * 0.97) {
+        if (cut && rq > 0) { const got = rq * px * (1 - fee); lossSum += got - rc; pool += got; rq = 0; rc = 0; cuts++; } else { bq += rq; bc += rc; rq = 0; rc = 0; }
+        rangeLive = false; breaks++;
+      }
       if (rg.ok) { rangeLive = true; lastFloor = rg.floor; } else if (rangeLive && !(c < lastFloor * 0.97)) rangeLive = false;
       // Bag: sell in full once it nets 1% after fees; cut it if it is down 25%.
       if (bq > 0) {
@@ -3454,9 +3457,9 @@ async function runRange() {
         else if (c < avg * 0.75) { res += bq * px * (1 - fee); bq = 0; bc = 0; stops++; }
       }
       if (rg.ok) {
-        const pos = (c - rg.floor) / (rg.ceil - rg.floor), green = c > R[i].o, down = c < R[i - 1].c;
+        const pos = (c - rg.floor) / (rg.ceil - rg.floor), green = c > R[i].o, slowing = i >= 2 && R[i].h < R[i - 1].h && R[i - 1].h < R[i - 2].h;
         const bd = useBtc ? btcDir(i) : 0;
-        if (rq > 0 && (pos >= 0.9 || (pos >= 0.75 && down)) && (!useBtc || bd < 0 || pos >= 0.9) && px * (1 - fee) / (rc / rq) - 1 >= 0.01) { pool += rq * px * (1 - fee); rq = 0; rc = 0; trips++; }
+        if (rq > 0 && (pos >= 0.9 || (pos >= 0.6 && slowing)) && (!useBtc || bd < 0 || pos >= 0.9) && px * (1 - fee) / (rc / rq) - 1 >= 0.01) { pool += rq * px * (1 - fee); rq = 0; rc = 0; trips++; }
         else if (pos <= 0.25 && green && (!useBtc || bd > 0)) {
           if (pool > 1) { const sp = pool / 2; pool -= sp; rq += sp * (1 - fee) / px; rc += sp; }
           if (bq > 0 && res > 1) { const sp = res / 2; res -= sp; bq += sp * (1 - fee) / px; bc += sp; }
@@ -3464,7 +3467,7 @@ async function runRange() {
       }
       const eq = pool + res + (rq + bq) * R[i + 1].c; peak = Math.max(peak, eq); dd = Math.max(dd, 1 - eq / peak);
     }
-    return { fin: pool + res + (rq + bq) * R[to].c, trips, breaks, stops, bagSales, dd, open: (rq + bq) * R[to].c };
+    return { fin: pool + res + (rq + bq) * R[to].c, trips, breaks, stops, bagSales, cuts, lossSum, dd, open: (rq + bq) * R[to].c };
   };
   try {
     show("Loading Bitcoin's full price history…");
@@ -3479,13 +3482,13 @@ async function runRange() {
         else { from = Math.max(60, R.findIndex((r) => r.t >= seenStart)); to = n - 1; }
         if (!(to - from >= 120)) { out.push(`${sym}: not enough price history (${n} days).`); continue; }
         await sleepMs(0);
-        const a = sim(R, null, from, to, false), b = sym === "BTC" ? null : sim(R, B, from, to, true);
+        const a = sim(R, null, from, to, false, true), b = sym === "BTC" ? null : sim(R, B, from, to, true, true), c3 = sim(R, null, from, to, false, false);
         const hAll = 1000 * R[to].c / R[from].c, hHalf = 500 + 500 * R[to].c / R[from].c;
         let pk = 0, ddH = 0; for (let i = from; i <= to; i++) { const e = 1000 * R[i].c / R[from].c; pk = Math.max(pk, e); ddH = Math.max(ddH, 1 - e / pk); }
-        const line = (name, v) => `  ${name}: ${pc(v.fin / 1000 - 1)} (${pc(v.fin / hHalf - 1)} vs half in the coin). Worst drop ${(v.dd * 100).toFixed(0)}%. ${v.trips} range round trips, ${v.breaks} breaks, ${v.bagSales} bag recoveries, ${v.stops} stop-outs.${v.open > 1 ? ` ${usd.format(v.open)} still held.` : ""}`;
+        const line = (name, v) => `  ${name}: ${pc(v.fin / 1000 - 1)} (${pc(v.fin / hHalf - 1)} vs half in the coin). Worst drop ${(v.dd * 100).toFixed(0)}%. ${v.trips} range round trips, ${v.breaks} breaks${v.cuts ? ` (cut ${v.cuts} for ${usd.format(-v.lossSum)} lost in total)` : ""}${v.bagSales || v.stops ? `, ${v.bagSales} bag recoveries, ${v.stops} stop-outs` : ""}.${v.open > 1 ? ` ${usd.format(v.open)} still held.` : ""}`;
         out.push([`${sym} (${which === "older" ? "older, never tested" : which === "fresh" ? "new coin, never used" : "tested before, other rules"}), ${day(R[from].t)} to ${day(R[to].t)}, ${to - from} days. ${sym} itself ${pc(R[to].c / R[from].c - 1)}.`,
           `  Holding: all in ${pc(hAll / 1000 - 1)} (worst drop ${(ddH * 100).toFixed(0)}%), half in ${pc(hHalf / 1000 - 1)}.`,
-          line("Range trader", a), ...(b ? [line("Range trader, Bitcoin turning too", b)] : [])].join("\n"));
+          line("1. Cuts the loss at a break", a), ...(b ? [line("2. Same, with Bitcoin turning too", b)] : []), line("3. Waits and averages down after a break", c3)].join("\n"));
         show();
       } catch (e) { out.push(`${sym}: couldn't load (${e.message || e}).`); show(); }
     }
