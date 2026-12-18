@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.92</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.93</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.92";
+const APP_VERSION = "0.8.93";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3530,7 +3530,8 @@ async function runXlmChart() {
   const sym = "XLM", fee = feeRate().rate, WN = 48, NETMIN = 0.02, BRK = 1;
   const WARM = 2 * 86400, SPAN = 3 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
   const earliest = now - 365 * 86400, latest = now - 3600 - WARM - SPAN;
-  const start = Math.floor((earliest + Math.random() * (latest - earliest)) / 3600) * 3600, end = start + WARM + SPAN;
+  // Fixed to Dec 15, 16 and 17, 2026 (your time), as you asked; the 2 days before are read only to find the first range.
+  const start = new Date(2026, 11, 15).getTime() / 1000 - WARM, end = Math.min(start + WARM + SPAN, now);
   const fmt = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
   const p4 = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
@@ -3585,9 +3586,9 @@ async function runXlmChart() {
     const fin = pool + res + rq * H[last].c, sells = ev.filter((e) => e.side === "sell");
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => /^cut/.test(e.why));
     const lines = [`XLM chart test, rules as of version ${APP_VERSION} (Hourly range, version 1: cut the loss at a break). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
-      `Random stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (3 days), after 2 days to read the first range. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
+      `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (3 days), after 2 days to read the first range. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} cuts (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).${rq > 0 ? ` ${usd.format(rq * H[last].c)} still held.` : ""}`,
-      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range and drag a box over a range, or tap Mark buy or Mark sell and tap the chart. Then Copy all and send it to Claude.`,
+      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range and tap three points: the floor where it starts, the floor where it ends, then the ceiling, or tap Mark buy or Mark sell and tap the chart. Then Copy all and send it to Claude.`,
       "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${e.pl >= 0 ? "+" : "−"}${usd.format(Math.abs(e.pl))})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
     showReplay(lines.join("\n\n").replace("\n\nTRADES\n\n", "\n\nTRADES\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
     drawXlmChart(M, ev, bands, H[from].t, H.slice(from - WN), replayText, fee);
@@ -3609,7 +3610,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   const marks = ev.map((e) => ({ ...e, i: idx(e.t) }));
   let view = 240, left = Math.max(0, (marks.length ? marks[0].i : idx(t0)) - 60), cur = -1;
   // Your marks: ranges (purple boxes), buys (orange B) and sells (purple S). They go into Copy all with the hourly prices, so Claude can work out triggers.
-  let mode = "pan", geo = null, temp = null; const mine = [];
+  let mode = "pan", geo = null, temp = null; const mine = [], rangeTaps = [];
   const at = (e) => { const r = cv.getBoundingClientRect(), gx = e.clientX - r.left, gy = e.clientY - r.top; if (!geo) return null;
     const i = Math.max(0, Math.min(n - 1, Math.round(geo.left + gx / geo.cw - 0.5))); return { i, t: M[i].t, p: geo.hi - gy / geo.h * (geo.hi - geo.lo) }; };
   const ft = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -3669,6 +3670,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
       g.fill();
       g.fillStyle = ink; g.fillText(buy ? "Buy" : `${m.pl >= 0 ? "+" : "−"}$${Math.abs(m.pl).toFixed(2)}`, xx + 9, buy ? yy + 12 : yy - 4);
     }
+    for (const q of rangeTaps) { g.fillStyle = "#8046c8"; g.beginPath(); g.arc(x(idx(q.t)), y(q.p), 6, 0, Math.PI * 2); g.fill(); }
     for (const m of temp ? [...mine, temp] : mine) {
       if (m.kind === "range") {
         const x0 = x(idx(m.t0)), x1 = x(idx(m.t1)), y0 = y(m.hi), y1 = y(m.lo);
@@ -3688,24 +3690,34 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   mk("All 3 days", () => { left = idx(t0); view = n - left; draw(); });
   const bar2 = document.createElement("div"); bar2.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"; box.append(bar2);
   const modes = {};
-  const setMode = (m) => { mode = m; for (const [k, b] of Object.entries(modes)) b.style.outline = k === m ? "2px solid #8046c8" : ""; };
+  const setMode = (m) => { mode = m; rangeTaps.length = 0; temp = null; for (const [k, b] of Object.entries(modes)) b.style.outline = k === m ? "2px solid #8046c8" : ""; };
   for (const [k, label] of [["pan", "Move"], ["range", "Mark range"], ["buy", "Mark buy"], ["sell", "Mark sell"]]) {
     const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.addEventListener("click", () => setMode(k)); bar2.append(b); modes[k] = b;
   }
-  const ub = document.createElement("button"); ub.type = "button"; ub.className = "btn"; ub.textContent = "Undo mark"; ub.addEventListener("click", () => { mine.pop(); sync(); draw(); }); bar2.append(ub);
+  const ub = document.createElement("button"); ub.type = "button"; ub.className = "btn"; ub.textContent = "↶ Undo"; ub.style.cssText = "background:#8046c8;color:#fff;border-color:#8046c8";
+  ub.addEventListener("click", () => { if (rangeTaps.length) rangeTaps.pop(); else mine.pop(); sync(); draw(); }); bar2.prepend(ub);
+  const hint = document.createElement("div"); hint.style.cssText = "font-size:14px;margin-top:6px;color:#8046c8;font-weight:600"; box.append(hint);
+  modes.range.addEventListener("click", () => { hint.textContent = "Range: tap the floor where the range starts."; });
+  for (const k of ["pan", "buy", "sell"]) modes[k].addEventListener("click", () => { hint.textContent = ""; });
   setMode("pan"); sync();
   let dragX = null, down = null;
   cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); down = at(e); dragX = e.clientX; });
   cv.addEventListener("pointermove", (e) => {
     if (dragX === null) return;
     if (mode === "pan") { left -= (e.clientX - dragX) / (cv.clientWidth - 56) * view; dragX = e.clientX; draw(); }
-    else if (mode === "range" && down) { const q = at(e); if (q) { temp = { kind: "range", t0: Math.min(down.t, q.t), t1: Math.max(down.t, q.t), lo: Math.min(down.p, q.p), hi: Math.max(down.p, q.p) }; draw(); } }
   });
   cv.addEventListener("pointerup", (e) => {
     const q = at(e);
-    if (mode === "range" && temp && temp.t1 > temp.t0 && temp.hi > temp.lo) mine.push(temp);
-    else if ((mode === "buy" || mode === "sell") && q) mine.push({ kind: mode, t: q.t, p: q.p });
-    if (mode !== "pan") { sync(); }
+    // Range in three taps: 1) the floor where the range starts, 2) the floor where it ends, 3) the ceiling.
+    if (mode === "range" && q) {
+      rangeTaps.push(q);
+      if (rangeTaps.length === 3) {
+        const [a1, a2, a3] = rangeTaps, lo = Math.min(a1.p, a2.p);
+        if (a3.p > lo && a1.t !== a2.t) mine.push({ kind: "range", t0: Math.min(a1.t, a2.t), t1: Math.max(a1.t, a2.t), lo, hi: a3.p });
+        rangeTaps.length = 0;
+      }
+    } else if ((mode === "buy" || mode === "sell") && q) mine.push({ kind: mode, t: q.t, p: q.p });
+    if (mode !== "pan") { sync(); if (mode === "range" && rangeTaps.length) hint.textContent = rangeTaps.length === 1 ? "Range: now tap the floor where the range ends." : "Range: now tap the ceiling."; else hint.textContent = ""; }
     temp = null; dragX = null; down = null; draw();
   });
   cv.addEventListener("pointercancel", () => { temp = null; dragX = null; down = null; draw(); });
@@ -3713,7 +3725,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   window.addEventListener("resize", draw);
   requestAnimationFrame(draw);
 }
-document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It loads a random 3 days of XLM 1-minute candles (under a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
+document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It loads Dec 15 to 17 of XLM 1-minute candles (under a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
