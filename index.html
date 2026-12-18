@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.90</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.91</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.90";
+const APP_VERSION = "0.8.91";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3587,14 +3587,14 @@ async function runXlmChart() {
     const lines = [`XLM chart test, rules as of version ${APP_VERSION} (Hourly range, version 1: cut the loss at a break). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
       `Random stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (5 days), after 2 days to read the first range. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} cuts (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).${rq > 0 ? ` ${usd.format(rq * H[last].c)} still held.` : ""}`,
-      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades.`,
+      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range and drag a box over a range, or tap Mark buy or Mark sell and tap the chart. Then Copy all and send it to Claude.`,
       "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${e.pl >= 0 ? "+" : "−"}${usd.format(Math.abs(e.pl))})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
     showReplay(lines.join("\n\n").replace("\n\nTRADES\n\n", "\n\nTRADES\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
-    drawXlmChart(M, ev, bands, H[from].t);
+    drawXlmChart(M, ev, bands, H[from].t, H.slice(from - WN), replayText, fee);
   } catch (e) { showReplay(`Couldn't run the XLM chart test: ${e.message || e}.`); }
   finally { blindBusy = false; }
 }
-function drawXlmChart(M, ev, bands, t0) {
+function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   const card = document.querySelector("#replayPop .replayCard");
   if (!card) return;
   card.style.maxWidth = "min(1100px, 100%)";
@@ -3608,6 +3608,20 @@ function drawXlmChart(M, ev, bands, t0) {
   const n = M.length, idx = (t) => { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (M[m].t < t) lo = m + 1; else hi = m; } return lo; };
   const marks = ev.map((e) => ({ ...e, i: idx(e.t) }));
   let view = 240, left = Math.max(0, (marks.length ? marks[0].i : idx(t0)) - 60), cur = -1;
+  // Your marks: ranges (purple boxes), buys (orange B) and sells (purple S). They go into Copy all with the hourly prices, so Claude can work out triggers.
+  let mode = "pan", geo = null, temp = null; const mine = [];
+  const at = (e) => { const r = cv.getBoundingClientRect(), gx = e.clientX - r.left, gy = e.clientY - r.top; if (!geo) return null;
+    const i = Math.max(0, Math.min(n - 1, Math.round(geo.left + gx / geo.cw - 0.5))); return { i, t: M[i].t, p: geo.hi - gy / geo.h * (geo.hi - geo.lo) }; };
+  const ft = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const pr = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
+  const sync = () => {
+    const rows = mine.map((m) => m.kind === "range"
+      ? `Range: ${ft(m.t0)} to ${ft(m.t1)}, floor ${pr(m.lo)}, ceiling ${pr(m.hi)} (gap ${((m.hi / m.lo - 1) * 100).toFixed(2)}%, ${((m.hi * (1 - fee) / (m.lo * (1 + fee)) - 1) * 100).toFixed(2)}% after fees)`
+      : `${m.kind === "buy" ? "Buy" : "Sell"}: ${ft(m.t)} at ${pr(m.p)}`);
+    const shown = baseText + (rows.length ? "\n\nYOUR MARKS\n" + rows.join("\n") : "");
+    showReplay(shown);
+    replayText = shown + "\n\nHOURLY PRICES (for Claude: time UTC, open, high, low, close)\n" + HD.map((r) => `${new Date(r.t * 1000).toISOString().slice(0, 13)},${r.o},${r.h},${r.l},${r.c}`).join("\n");
+  };
   const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue("--ink").trim() || "#222", line = css.getPropertyValue("--line").trim() || "#ccc";
   const draw = () => {
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Ht = cv.clientHeight;
@@ -3620,6 +3634,7 @@ function drawXlmChart(M, ev, bands, t0) {
     for (let i = a; i < b; i++) { lo = Math.min(lo, M[i].l); hi = Math.max(hi, M[i].h); }
     const pad = (hi - lo) * 0.12 || hi * 0.01; lo -= pad; hi += pad;
     const y = (p) => (hi - p) / (hi - lo) * (Ht - padB), x = (i) => (i - left + 0.5) * cw;
+    geo = { left, cw, lo, hi, h: Ht - padB };
     g.font = "11px system-ui, sans-serif"; g.fillStyle = ink; g.strokeStyle = line; g.lineWidth = 1;
     for (let k = 0; k <= 4; k++) { const p = lo + (hi - lo) * k / 4, yy = y(p); g.globalAlpha = 0.35; g.beginPath(); g.moveTo(0, yy); g.lineTo(W - padR, yy); g.stroke(); g.globalAlpha = 1; g.fillText("$" + p.toFixed(p < 1 ? 4 : 2), W - padR + 4, yy + 4); }
     const step = Math.max(1, Math.ceil(view / Math.max(2, (W - padR) / 90)));
@@ -3646,17 +3661,46 @@ function drawXlmChart(M, ev, bands, t0) {
       g.fill();
       g.fillStyle = ink; g.fillText(buy ? "Buy" : `${m.pl >= 0 ? "+" : "−"}$${Math.abs(m.pl).toFixed(2)}`, xx + 9, buy ? yy + 12 : yy - 4);
     }
+    for (const m of temp ? [...mine, temp] : mine) {
+      if (m.kind === "range") {
+        const x0 = x(idx(m.t0)), x1 = x(idx(m.t1)), y0 = y(m.hi), y1 = y(m.lo);
+        g.fillStyle = "rgba(128, 70, 200, 0.18)"; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+        g.strokeStyle = "#8046c8"; g.lineWidth = 1.5; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineWidth = 1;
+      } else {
+        const xx = x(idx(m.t)), yy = y(m.p), col = m.kind === "buy" ? "#e8890c" : "#8046c8";
+        g.fillStyle = col; g.beginPath(); g.arc(xx, yy, 9, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "#fff"; g.font = "bold 11px system-ui, sans-serif"; g.fillText(m.kind === "buy" ? "B" : "S", xx - 4, yy + 4); g.font = "11px system-ui, sans-serif";
+      }
+    }
   };
   mk("Zoom in", () => { const c = left + view / 2; view /= 2; left = c - view / 2; draw(); });
   mk("Zoom out", () => { const c = left + view / 2; view *= 2; left = c - view / 2; draw(); });
   mk("◀ Trade", () => { if (!marks.length) return; cur = Math.max(0, cur - 1); left = marks[cur].i - view / 2; draw(); });
   mk("Trade ▶", () => { if (!marks.length) return; cur = Math.min(marks.length - 1, cur + 1); left = marks[cur].i - view / 2; draw(); });
   mk("All 5 days", () => { left = idx(t0); view = n - left; draw(); });
-  let dragX = null;
-  cv.addEventListener("pointerdown", (e) => { dragX = e.clientX; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener("pointermove", (e) => { if (dragX === null) return; left -= (e.clientX - dragX) / (cv.clientWidth - 56) * view; dragX = e.clientX; draw(); });
-  cv.addEventListener("pointerup", () => { dragX = null; });
-  cv.addEventListener("pointercancel", () => { dragX = null; });
+  const bar2 = document.createElement("div"); bar2.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"; box.append(bar2);
+  const modes = {};
+  const setMode = (m) => { mode = m; for (const [k, b] of Object.entries(modes)) b.style.outline = k === m ? "2px solid #8046c8" : ""; };
+  for (const [k, label] of [["pan", "Move"], ["range", "Mark range"], ["buy", "Mark buy"], ["sell", "Mark sell"]]) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.addEventListener("click", () => setMode(k)); bar2.append(b); modes[k] = b;
+  }
+  const ub = document.createElement("button"); ub.type = "button"; ub.className = "btn"; ub.textContent = "Undo mark"; ub.addEventListener("click", () => { mine.pop(); sync(); draw(); }); bar2.append(ub);
+  setMode("pan"); sync();
+  let dragX = null, down = null;
+  cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); down = at(e); dragX = e.clientX; });
+  cv.addEventListener("pointermove", (e) => {
+    if (dragX === null) return;
+    if (mode === "pan") { left -= (e.clientX - dragX) / (cv.clientWidth - 56) * view; dragX = e.clientX; draw(); }
+    else if (mode === "range" && down) { const q = at(e); if (q) { temp = { kind: "range", t0: Math.min(down.t, q.t), t1: Math.max(down.t, q.t), lo: Math.min(down.p, q.p), hi: Math.max(down.p, q.p) }; draw(); } }
+  });
+  cv.addEventListener("pointerup", (e) => {
+    const q = at(e);
+    if (mode === "range" && temp && temp.t1 > temp.t0 && temp.hi > temp.lo) mine.push(temp);
+    else if ((mode === "buy" || mode === "sell") && q) mine.push({ kind: mode, t: q.t, p: q.p });
+    if (mode !== "pan") { sync(); }
+    temp = null; dragX = null; down = null; draw();
+  });
+  cv.addEventListener("pointercancel", () => { temp = null; dragX = null; down = null; draw(); });
   cv.addEventListener("wheel", (e) => { e.preventDefault(); const c = left + view / 2; view *= e.deltaY > 0 ? 1.25 : 0.8; left = c - view / 2; draw(); }, { passive: false });
   window.addEventListener("resize", draw);
   requestAnimationFrame(draw);
