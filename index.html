@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.74</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.75</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.74";
+const APP_VERSION = "0.8.75";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2266,7 +2266,9 @@ function readChart(s, coin) {
   if (has200 && regime > 0) watches.push(`Uptrend holds while price stays above ${fmtP(s.sma200[last])} (200-day average)`);
   for (const r of reads) if (r.watch) watches.unshift(r.watch);
 
-  return { reads, regime, price, atr, rsi: s.rsi[last], vRatio, support: lv.support, resistance: lv.resistance, context, watches, sma20: s.sma20[last] };
+  return { reads, regime, price, atr, rsi: s.rsi[last], vRatio, support: lv.support, resistance: lv.resistance, context, watches, sma20: s.sma20[last],
+    parts: { sma50: s.sma50[last], sma200: s.sma200[last], bbU: s.bbU[last], bbL: s.bbL[last], kijun: s.ichi.kijun[last], cloudTop: s.ichi.top[last], cloudBot: s.ichi.bot[last],
+      hi20: Math.max(...s.h.slice(-20)), lo20: Math.min(...s.l.slice(-20)), levels: lv.all || [] } };
 }
 
 // Bitcoin leads most coins, so its trend counts too.
@@ -2336,6 +2338,51 @@ function scoreNews(posts) {
 }
 
 // Puts it all together: one call (sell some, hold, or buy some) with sizes, a stop and a target.
+// Where to place orders ahead of time. Every tool that marks a price (support and resistance, the moving averages, the Bollinger
+// bands, Ichimoku, recent highs and lows, earlier turning points) is a candidate. Candidates that sit close together count as one
+// level, and the more tools agree the stronger it is. The signal then picks how deep to wait: shallow when the read leans buy,
+// deeper when it leans sell. Gains are after the fee on both sides.
+function orderPlan(chart, S, fee) {
+  const { price, atr } = chart, pt = chart.parts || {};
+  if (!(price > 0) || !(atr > 0)) return null;
+  const ok = (x) => Number.isFinite(x) && x > 0;
+  const cand = [];
+  const add = (p, name, w, side) => { if (ok(p) && (side === "buy" ? p < price - 0.15 * atr : p > price + 0.15 * atr)) cand.push({ p, name, w, side }); };
+  for (const side of ["buy", "sell"]) {
+    const sup = side === "buy";
+    const lv = sup ? chart.support : chart.resistance;
+    if (lv) add(lv.p, sup ? "support" : "resistance", 1 + 0.5 * Math.min(6, lv.touches || 2), side);
+    add(chart.sma20, "20-day average", 1, side); add(pt.sma50, "50-day average", 1.2, side); add(pt.sma200, "200-day average", 1.5, side);
+    add(sup ? pt.bbL : pt.bbU, sup ? "lower band" : "upper band", 1, side);
+    add(pt.kijun, "Ichimoku base line", 0.8, side);
+    add(sup ? pt.cloudTop : pt.cloudBot, "Ichimoku cloud", 1, side);
+    add(sup ? pt.lo20 : pt.hi20, sup ? "recent low" : "recent high", 0.8, side);
+    for (const x of pt.levels || []) add(x.p, "earlier turning point", 0.5 + 0.3 * Math.min(5, x.touches || 2), side);
+  }
+  const pick = (side) => {
+    const list = cand.filter((c) => c.side === side).sort((a, b) => (side === "buy" ? b.p - a.p : a.p - b.p));
+    const clusters = [];
+    for (const c of list) {
+      const g = clusters[clusters.length - 1];
+      if (g && Math.abs(g.last - c.p) <= 0.5 * atr) { g.items.push(c); g.last = c.p; } else clusters.push({ items: [c], last: c.p });
+    }
+    let best = null;
+    for (const g of clusters) {
+      const w = g.items.reduce((a, c) => a + c.w, 0), p = g.items.reduce((a, c) => a + c.p * c.w, 0) / w;
+      const depth = Math.abs(price - p) / atr;
+      if (depth > 6) continue;
+      // How much distance is worth: buying, a bullish read wants a shallow dip and a bearish one a deeper one; selling is the reverse.
+      const lean = side === "buy" ? -S : S;
+      const score = w - depth * (0.35 - 0.25 * lean);
+      if (!best || score > best.score) best = { p, w, score, names: [...new Set(g.items.sort((a, b) => b.w - a.w).map((c) => c.name))].slice(0, 3) };
+    }
+    return best;
+  };
+  const b = pick("buy"), x = pick("sell");
+  const buy = b ? b.p : price - atr, sell = x && x.p > buy ? x.p : buy + 2 * atr;
+  const stop = buy - 1.25 * atr;
+  return { buy, sell, stop, net: sell / buy * (1 - fee) * (1 - fee) - 1, buyWhy: b ? b.names.join(", ") : "one ATR below price", sellWhy: x && x.p > buy ? x.names.join(", ") : "two ATR above the buy", atSupport: !!b };
+}
 function decide(o) {
   // o: { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin }
   const { chart, btc, fng, news, ctx, qty, cost, cash, fee, coin, recentSell, prev } = o;
@@ -2419,15 +2466,7 @@ function decide(o) {
     out.stop = Math.max(price - 2.5 * atr, sup ? sup - 0.5 * atr : 0);
     out.buyZone = sup || null; out.trimZone = res || null;
   }
-  // Orders you could place ahead of time: buy near support (or one ATR below price), sell near resistance, and a stop under the buy.
-  // Gain is after the fee on both sides.
-  {
-    const nearSup = sup && sup < price && price - sup <= 0.1 * price;
-    const buy = nearSup ? sup : price - atr;
-    const sell = res && res > buy ? res : buy + 2 * atr;
-    const stop = nearSup ? sup - 0.5 * atr : buy - 1.5 * atr;
-    out.plan = { buy, sell, stop, net: sell / buy * (1 - fee) * (1 - fee) - 1, atSupport: !!nearSup };
-  }
+  out.plan = orderPlan(chart, S, fee);
   // How strong the call is: for a sale this includes the profit-taking reasons above.
   const strength = out.action === "sell" ? Math.max(sellScore, -S) : Math.abs(S);
   out.confidence = strength >= 0.6 ? "strong" : strength >= 0.35 ? "moderate" : "weak";
@@ -2450,6 +2489,7 @@ const NEWS_ROUTES = [
   { label: "reddit", wrap: (u) => u },
   { label: "relay 1", wrap: (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}` },
   { label: "relay 2", wrap: (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
+  { label: "relay 3", wrap: (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}` },
 ];
 async function fetchText(url, label, errs) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
@@ -2500,11 +2540,8 @@ async function redditHot(subs, group, errs) {
 }
 
 // Other news sources that allow a browser to read them: crypto news sites' feeds, and GDELT, a free index of world news.
-const NEWS_FEEDS = [
-  { url: "https://www.coindesk.com/arc/outboundfeeds/rss/", name: "CoinDesk", group: "crypto" },
-  { url: "https://cointelegraph.com/rss", name: "Cointelegraph", group: "crypto" },
-  { url: "https://decrypt.co/feed", name: "Decrypt", group: "crypto" },
-];
+// The crypto news sites (CoinDesk, Cointelegraph, Decrypt) are no longer used: they are slow and one-sided. Reddit and GDELT only.
+const NEWS_FEEDS = [];
 const relay2 = (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`;
 const recent3d = (t) => Number.isFinite(t) && Date.now() - t < 3 * 86400000;
 async function feedNews(f, errs) {
@@ -2552,6 +2589,8 @@ async function loadNews(sym) {
   jobs.push(...NEWS_FEEDS.map((f) => feedNews(f, errs)), gdeltLive(errs));
   const parts = await Promise.all(jobs);
   if (tryReddit && !parts.slice(0, nReddit).some(Boolean)) sig.redditDownUntil = Date.now() + 15 * 60000;
+  const redditOk = parts.slice(0, nReddit).some(Boolean);
+  sig.redditNote = redditOk ? "" : tryReddit ? `Reddit didn't load (${[...errs].filter((e) => /^(reddit|relay)/.test(e)).slice(0, 5).join(", ") || "no answer"}).` : "Reddit is paused for a few minutes after failing.";
   sig.newsSrc = [...new Set(parts.filter(Boolean).flat().map((p) => p.via || p.src || "Reddit"))];
   backfillContext();
   sig.newsErr = [...errs].slice(0, 4).join(", ");
@@ -3344,8 +3383,8 @@ function renderSignals() {
   const confText = (d.action === "hold" ? lean : `${d.confidence[0].toUpperCase() + d.confidence.slice(1)} signal`) + ` · ${d.bull} bullish, ${d.bear} bearish`;
   const conf = text("span", "sigConf", confText);
   const pl = d.plan;
-  const planLine = text("span", "sigLine sigZones", pl.net >= 0.01
-    ? `Orders: buy at ${fmtP(pl.buy)}${pl.atSupport ? " (support)" : ""} · sell at ${fmtP(pl.sell)} (+${(pl.net * 100).toFixed(1)}% after fees) · stop ${fmtP(pl.stop)}`
+  const planLine = text("span", "sigLine sigZones", !pl ? "" : pl.net >= 0.01
+    ? `Orders: buy at ${fmtP(pl.buy)} (${pl.buyWhy}) · sell at ${fmtP(pl.sell)} (${pl.sellWhy}), +${(pl.net * 100).toFixed(1)}% after fees · stop ${fmtP(pl.stop)}`
     : `Orders: the gap between ${fmtP(pl.buy)} and ${fmtP(pl.sell)} is only ${pl.net >= 0 ? "+" : "−"}${Math.abs(pl.net * 100).toFixed(1)}% after fees. Wait for a wider range.`);
   if (d.action === "sell") {
     setSig(`Sell ${d.pct}% of your ${sym}`, "sell", [
@@ -3403,7 +3442,7 @@ function renderSignals() {
   el.sigNews.replaceChildren(...(sig.news?.top || []).slice(0, 4).map((p) => sigItem(Math.sign(p.contrib), p.title, `${p.src ? p.src + " · " : p.sub ? "r/" + p.sub + " · " : ""}${p.src ? "#" + (p.rank + 1) + " in its feed" : p.est ? "#" + (p.rank + 1) + " on hot" : p.ups.toLocaleString() + " upvotes"}`, p.url)));
   el.sigNewsHead.hidden = !(sig.news?.top || []).length;
   const estNote = (sig.news?.top || []).some((p) => p.est && !p.src) ? " Reddit's feed has no upvote counts, so hot-list position stands in." : "";
-  const newsNote = sig.newsState === "ok" ? `Headlines come from ${(sig.newsSrc || ["Reddit"]).join(", ").replace(/, ([^,]*)$/, " and $1")} and are checked every minute.${estNote}`
+  const newsNote = sig.newsState === "ok" ? `Headlines come from ${(sig.newsSrc || ["Reddit"]).join(", ").replace(/, ([^,]*)$/, " and $1")} and are checked every minute.${estNote}${sig.redditNote ? " " + sig.redditNote : ""}`
     : sig.newsState === "failed" ? `Couldn't reach any news source${sig.newsErr ? " (" + sig.newsErr + ")" : ""}, so news isn't counted right now.` : "Checking headlines…";
   updateSignalLog(sym, chart, btc, d, el.sigCall.textContent);
   renderMemory(sym, ctx);
