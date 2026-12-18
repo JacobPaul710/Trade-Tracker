@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.80</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.81</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.80";
+const APP_VERSION = "0.8.81";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -2491,7 +2491,7 @@ const NEWS_GROUPS = {
   markets: ["stocks", "StockMarket", "investing", "economics", "Economy"],
   news: ["news", "worldnews", "politics"],
 };
-const sig = { candles: {}, raw: {}, rawLong: {}, rawReplay: {}, longAsc: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
+const sig = { candles: {}, raw: {}, rawLong: {}, rawReplay: {}, rawBlind: {}, longAsc: {}, fng: null, fngAt: 0, news: null, newsAt: 0, newsState: "loading", loading: false };
 
 // Reddit closed its free JSON feeds in 2026, so this tries them first and then the RSS feed:
 // straight from Reddit, then through two free relays. RSS has no upvote counts, so the
@@ -3079,7 +3079,10 @@ function showReplay(msg) {
     });
     b.addEventListener("click", () => o.remove());
     o.addEventListener("click", (e) => { if (e.target === o) o.remove(); });
-    card.append(p, c, b); o.append(card); document.body.append(o);
+    const bl = document.createElement("button");
+    bl.type = "button"; bl.className = "btn"; bl.textContent = "Blind test"; bl.style.marginRight = "8px";
+    bl.addEventListener("click", runBlind);
+    card.append(p, bl, c, b); o.append(card); document.body.append(o);
   }
   o.querySelector("p").textContent = msg;
 }
@@ -3333,6 +3336,73 @@ async function runReplay() {
   } catch (e) {
     showReplay(`Couldn't run the replay: ${e.message || e}. Try again in a minute.`);
   } finally { replayBusy = false; }
+}
+// ---- Blind test: the rules, frozen as they are, on prices they were never judged on ----
+// Older XLM (before the 3 years the replay uses) and three other coins over the last 3 years. No changes are made after a run.
+// Each test starts with $500 in the coin and $500 cash, the same for just holding.
+let blindBusy = false;
+async function runBlind() {
+  if (blindBusy) return;
+  blindBusy = true;
+  const fee = feeRate().rate, nowSec = Date.now() / 1000, seenStart = nowSec - 1095 * 86400;
+  const out = [`Blind test. Rules frozen as of version ${APP_VERSION}; fees ${(fee * 100).toFixed(2)}% each way. Start: $500 in the coin plus $500 cash.`];
+  const show = (m) => showReplay(out.join("\n\n") + (m ? "\n\n" + m : ""));
+  const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+  try {
+    show("Loading Bitcoin's full price history…");
+    const B = dailyRows(await sigDaily("BTC", 4000, "rawBlind"), 0);
+    const tests = [["XLM", "older", 3000], ["BTC", "recent", 0], ["ETH", "recent", 1400], ["ADA", "recent", 1400]];
+    for (const [sym, which, days] of tests) {
+      try {
+        show(`Loading ${sym}…`);
+        const R = sym === "BTC" ? B : dailyRows(await sigDaily(sym, days, "rawBlind"), 0), n = R.length;
+        let from, to;
+        if (which === "older") { from = 260; to = R.findIndex((r) => r.t >= seenStart) - 1; if (to < 0) to = n - 1; }
+        else { from = Math.max(260, R.findIndex((r) => r.t >= seenStart)); to = n - 1; }
+        if (!(to - from >= 120)) { out.push(`${sym}: not enough price history (${n} days).`); continue; }
+        const reads = [];
+        let bj = 0;
+        for (let i = from; i < to; i++) {
+          const chart = readChart(sigSeries(R.slice(Math.max(0, i - 729), i + 1)), sym);
+          let btc = null;
+          if (sym !== "BTC") { while (bj + 1 < B.length && B[bj + 1].t <= R[i].t) bj++; if (B[bj].t <= R[i].t && bj >= 60) btc = btcRead(sigSeries(B.slice(Math.max(0, bj - 399), bj + 1))); }
+          reads.push({ chart, btc });
+          if ((i - from) % 10 === 0) { show(`Reading ${sym} day by day: ${i - from + 1} of ${to - from}…\nKeep the app open.`); await sleepMs(0); }
+        }
+        const q0 = 500 / R[from].c, c0 = 500;
+        const sim = (noLoss, mode) => {
+          let qty = q0, cost = 500, cash = c0, buys = 0, sells = 0, wins = 0, peak = 0, dd = 0;
+          for (let i = from; i < to; i++) {
+            const { chart, btc } = reads[i - from];
+            const d = decide({ chart, btc, fng: null, news: null, ctx: null, qty, cost, cash, fee, coin: sym, mode });
+            const px = R[i + 1].o > 0 ? R[i + 1].o : R[i].c;
+            if (d.action === "sell" && qty > 0) {
+              const q = qty * d.pct / 100, avg = cost / qty, g = px * (1 - fee) / avg - 1;
+              if (!(noLoss && g <= 0)) { cash += q * px * (1 - fee); cost -= avg * q; qty -= q; sells++; if (g > 0) wins++; }
+            } else if (d.action === "buy" && cash > 0) {
+              const spend = cash * d.pct / 100; qty += spend * (1 - fee) / px; cost += spend; cash -= spend; buys++;
+            }
+            const eq = qty * R[i + 1].c + cash; peak = Math.max(peak, eq); dd = Math.max(dd, 1 - eq / peak);
+          }
+          return { fin: qty * R[to].c + cash, buys, sells, wins, dd };
+        };
+        let peakH = 0, ddH = 0; for (let i = from; i <= to; i++) { const e = q0 * R[i].c + c0; peakH = Math.max(peakH, e); ddH = Math.max(ddH, 1 - e / peakH); }
+        const hold = q0 * R[to].c + c0;
+        const line = (name, v) => `  ${name}: ${pc(v.fin / 1000 - 1)} (${pc(v.fin / hold - 1)} vs holding). Worst drop ${(v.dd * 100).toFixed(0)}%. ${v.buys} buys, ${v.sells} sells${v.sells ? `, ${Math.round(v.wins / v.sells * 100)}% in profit` : ""}.`;
+        out.push([`${sym} ${which === "older" ? "(older, never tested)" : "(never tested)"}, ${day(R[from].t)} to ${day(R[to].t)}, ${to - from} days. ${sym} itself ${pc(R[to].c / R[from].c - 1)}.`,
+          `  Just holding: ${pc(hold / 1000 - 1)}. Worst drop ${(ddH * 100).toFixed(0)}%.`,
+          line("A. As it works now", sim(false)),
+          line("B. Never sells at a loss", sim(true)),
+          line("C. Indicators counted once per family", sim(false, { grouped: true })),
+          line("D. B and C together", sim(true, { grouped: true }))].join("\n"));
+        show();
+      } catch (e) { out.push(`${sym}: couldn't load (${e.message || e}).`); show(); }
+    }
+    out.push("A rule only counts as real if it beats holding on most of these. Chart and Bitcoin readings only; next-day open fills.");
+    show();
+  } catch (e) { show(`Couldn't run the blind test: ${e.message || e}.`); }
+  finally { blindBusy = false; }
 }
 document.getElementById("replayBtn").addEventListener("click", runReplay);
 
