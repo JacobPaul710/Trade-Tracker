@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.78</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.79</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.78";
+const APP_VERSION = "0.8.79";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3202,7 +3202,19 @@ async function runReplay() {
       reads.push({ chart, btc });
       if ((i - s0) % 4 === 0) { showReplay(`Reading ${sym} day by day: ${i - s0 + 1} of ${n - 1 - s0}…\nKeep the app open.`); await sleepMs(0); }
     }
+    // Days when Bitcoin fell 3%+ but the coin fell less than a third as far (the one Bitcoin pattern that stood out).
+    const lagBuy = new Set();
+    if (B) {
+      const bm = new Map(B.map((r, j) => [r.t, j]));
+      for (let i = s0; i < n - 1; i++) {
+        const j = bm.get(R[i].t), j0 = bm.get(R[i - 1].t);
+        if (j == null || j0 == null || j - j0 !== 1) continue;
+        const b = B[j].c / B[j0].c - 1, x = R[i].c / R[i - 1].c - 1;
+        if (b <= -0.03 && x >= b / 3) lagBuy.add(i);
+      }
+    }
     const sim = (fee, noLossSells, gate) => {
+      let posTgt = 0, posStop = 0, forceSell = 0, forceBuy = 0;
       let lastI = -99, lastAct = "", lastSellI = -99, lastSellFrac = 0, prevAct;
       let qty = qty0, cost = qty0 * R[s0].c, cash = cash0, buys = 0, sells = 0;
       let entryDay = 0, wins = 0, gainSum = 0, holdSum = 0, inMkt = 0, bestG = -Infinity, worstG = Infinity, peakA = 0, ddA = 0;
@@ -3219,13 +3231,24 @@ async function runReplay() {
           else if (gate.room && act === "buy" && !(d.plan && d.plan.sell / px * (1 - fee) * (1 - fee) - 1 >= gate.room)) act = "hold";
           else if (gate.floor && act === "sell" && qty > 0 && px * (1 - fee) / (cost / qty) - 1 < gate.floor) act = "hold";
         }
+        forceSell = 0; forceBuy = 0;
+        if (gate && gate.exits) {
+          // Sell only at the order plan's target or stop from the last buy, never on a signal alone.
+          if (!posTgt && d.plan) { posTgt = d.plan.sell; posStop = d.plan.stop; }
+          if (act === "sell") act = "hold";
+          if (qty > 0 && posStop && px <= posStop) { act = "sell"; forceSell = 100; }
+          else if (qty > 0 && posTgt && px >= posTgt) { act = "sell"; forceSell = 50; }
+        }
+        if (gate && gate.dipHold && act === "sell" && R[i].c / R[i - 7].c - 1 < -0.05) act = "hold";
+        if (gate && gate.btcLead && cash > 0 && lagBuy.has(i)) { act = "buy"; forceBuy = Math.max(25, d.action === "buy" ? d.pct : 0); }
         if (act !== "hold" && !(act === "sell" && qty <= 0) && !(act === "buy" && !(cash > 0))) { lastI = i; lastAct = act; }
         if (act === "sell" && qty > 0) {
-          const pctUsed = gate && gate.chunk ? Math.max(d.pct, gate.chunk) : d.pct;
+          const pctUsed = forceSell || (gate && gate.chunk ? Math.max(d.pct, gate.chunk) : d.pct);
           const q = qty * pctUsed / 100, avg = cost / qty, g = px * (1 - fee) / avg - 1;
-          if (!(noLossSells && g <= 0)) { lastSellI = i; lastSellFrac = q / qty; cash += q * px * (1 - fee); cost -= avg * q; qty -= q; sells++; if (g > 0) wins++; gainSum += g; holdSum += i + 1 - entryDay; bestG = Math.max(bestG, g); worstG = Math.min(worstG, g); }
+          if (!(noLossSells && g <= 0 && !forceSell)) { if (forceSell === 100 || q >= qty - 1e-9) { posTgt = 0; posStop = 0; } else if (forceSell) posTgt = px * 1.05; lastSellI = i; lastSellFrac = q / qty; cash += q * px * (1 - fee); cost -= avg * q; qty -= q; sells++; if (g > 0) wins++; gainSum += g; holdSum += i + 1 - entryDay; bestG = Math.max(bestG, g); worstG = Math.min(worstG, g); }
         } else if (act === "buy" && cash > 0) {
-          const spend = cash * d.pct / 100, add = spend * (1 - fee) / px; entryDay = (entryDay * qty + (i + 1) * add) / (qty + add); qty += add; cost += spend; cash -= spend; buys++;
+          const spend = cash * (forceBuy || d.pct) / 100, add = spend * (1 - fee) / px;
+          if (gate && gate.exits && d.plan) { posTgt = Math.max(d.plan.sell, px * 1.03); posStop = d.plan.stop; } entryDay = (entryDay * qty + (i + 1) * add) / (qty + add); qty += add; cost += spend; cash -= spend; buys++;
         }
         const eq = qty * R[i + 1].c + cash;
         if (qty * R[i + 1].c > 0.5 * eq) inMkt++;
@@ -3237,6 +3260,7 @@ async function runReplay() {
     const vA = sim(fee0, false), vB = sim(0, false), vC = sim(fee0, true), vD = sim(fee0, false, { room: 0.02, cool: 3 });
     showReplay("Running the extra versions…"); await sleepMs(0);
     const vE = sim(fee0, false, { room: 0.03, cool: 3 }), vF = sim(fee0, false, { room: 0.04, cool: 3 }), vG = sim(fee0, false, { room: 0.03, cool: 3, floor: 0.015, chunk: 25 }), vH = sim(fee0, false, { memory: true });
+    const vI = sim(fee0, false, { exits: true }), vJ = sim(fee0, false, { dipHold: true }), vK = sim(fee0, false, { btcLead: true }), vL = sim(fee0, true, { btcLead: true });
     const last = R[n - 1], start = qty0 * R[s0].c + cash0, hold = qty0 * last.c + cash0;
     let peakH = 0, ddH = 0; for (let i = s0; i < n; i++) { const e = qty0 * R[i].c + cash0; peakH = Math.max(peakH, e); ddH = Math.max(ddH, 1 - e / peakH); }
     const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
@@ -3267,6 +3291,14 @@ async function runReplay() {
       block("7. 3% room, and sells only 1.5%+ above break-even, in chunks of 25%+", vG),
       ``,
       block("8. Version 1 plus the Advisor's memory of your last sale and last call (never tested before)", vH),
+      ``,
+      block("9. No signal sells: sells half at the order-plan target, all at the stop", vI),
+      ``,
+      block("10. A sell call after a 5%+ weekly drop becomes a hold", vJ),
+      ``,
+      block(`11. Also buys 25% of cash the day after Bitcoin falls 3%+ while ${sym} holds up (${lagBuy.size} days)`, vK),
+      ``,
+      block("12. Version 3 (never sells at a loss) plus the Bitcoin buy from 11", vL),
       ``,
       `Chart and Bitcoin readings only. Past news, fear and greed and memory aren't included. Each call is carried out at the next day's open. A rough test, not proof.`,
     ].join("\n");
