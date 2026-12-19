@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.8.96</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.8.98</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.8.96";
+const APP_VERSION = "0.8.98";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3527,7 +3527,7 @@ async function runRange(hourly) {
 async function runXlmChart() {
   if (blindBusy || replayBusy) { showReplay(replayText + "\n\nA test is already running. Wait for it to finish."); return; }
   blindBusy = true;
-  const sym = "XLM", fee = feeRate().rate, WN = 24, NETMIN = 0.02, BRK = 1;
+  const sym = "XLM", fee = feeRate().rate, WN = 48, NETMIN = 0.005, BRK = 1;
   const WARM = 4 * 86400, SPAN = 3 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
   const earliest = now - 365 * 86400, latest = now - 3600 - WARM - SPAN;
   // Fixed to Dec 14, 2026 (your time) through now, as you asked; the 2 days before are read only to find the first range.
@@ -3624,16 +3624,18 @@ async function runXlmChart() {
         const rg = detect(i), c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t, green = c > H[i].o;
         if (rangeLive && lastRg && c < lastRg.floor * BRK) {
           if (q > 0 && !avgDown) {
-            const e = estab(i, lastRg), miss = [!e.floor && `floor bounced only ${lastRg.tl} times`, !e.flat && "XLM moved over 10% in 4 days", !e.btc && "Bitcoin still making new lows"].filter(Boolean);
-            if (!miss.length) { avgDown = true; ref = lastRg; ev.push({ t: ft, px, side: "note", why: "established range broke: holding and averaging down" }); }
-            else sellPart(1, px, ft, `cut: young range broke (${miss.join(", ")})`);
+            // 0.8.98, from your marks: the Dec 13-14 range (1.5% gap, didn't pay fees) you cut; the Dec 14-17 range (3.7% gap) you held
+            // and averaged down, even while Bitcoin was still falling. So: hold when the range nets 1%+ after fees, cut when it doesn't.
+            const netR = lastRg.ceil * (1 - fee) / (lastRg.floor * (1 + fee)) - 1;
+            if (netR >= 0.01) { avgDown = true; ref = lastRg; ev.push({ t: ft, px, side: "note", why: "range broke: holding and averaging down" }); }
+            else sellPart(1, px, ft, `cut: range too tight to pay (${(netR * 100).toFixed(1)}% after fees)`);
           }
           rangeLive = false;
         }
         if (rg.ok) { rangeLive = true; lastRg = rg; } else rangeLive = false;
         const avg = q > 0 ? (cp + cr) / q : 0;
         if (avgDown && q > 0 && c < avg * 0.85) { sellPart(1, px, ft, "safety stop: 15% under the average cost"); continue; }
-        if (avgDown && q > 0 && adds < 6 && res >= 1 && green && c <= lastBuy * 0.99) { buy(Math.min(100, res), true, px, ft, "averaging down after an established range broke"); adds++; continue; }
+        if (avgDown && q > 0 && adds < 10 && res >= 1 && green && c <= lastBuy * 0.99) { buy(Math.min(20, res), true, px, ft, "averaging down after an established range broke"); adds++; continue; }
         if (avgDown && q > 0) {
           const net = px * (1 - fee) / avg - 1, lv = [0, 0.02, 0.04];
           if (lvl < 3 && net >= lv[lvl]) { const f = 1 / (3 - lvl); lvl++; sellPart(f, px, ft, `sold ${f >= 0.999 ? "the rest" : "a third"} at ${lv[lvl - 1] ? "+" + lv[lvl - 1] * 100 + "%" : "break-even"} over the average cost`); }
@@ -3646,21 +3648,23 @@ async function runXlmChart() {
         }
         if (rg.ok && !avgDown) {
           const pos = (c - rg.floor) / (rg.ceil - rg.floor);
-          if (pos <= 0.25 && green && pool >= 1 && (q === 0 || c <= lastBuy * 0.995)) { buy(Math.min(100, pool), false, px, ft, "near the floor, green candle"); lvl = 0; }
+          if (pos <= 0.25 && green && pool >= 1 && (q === 0 || c <= lastBuy * 0.995)) { buy(Math.min(q === 0 ? 100 : 20, pool), false, px, ft, "near the floor, green candle"); lvl = 0; }
         }
       }
-      return { ev, fin: pool + res + q * H[last].c, held: q * H[last].c };
+      return { ev, fin: pool + res + q * H[last].c, held: q * H[last].c, basis: cp + cr };
     };
     const old = runOld(), mine = runYours(), notes = mine.ev.filter((e) => e.side === "note"), ev = mine.ev.filter((e) => e.side !== "note"), fin = mine.fin;
     const sells = ev.filter((e) => e.side === "sell"), osells = old.ev.filter((e) => e.side === "sell");
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => e.pl <= 0);
-    const lines = [`XLM chart test, rules as of version ${APP_VERSION} (your read: cut a young range, average down an established one, sell in thirds). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
+    const plx = (v, base) => `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))} (${base > 0 ? pc(v / base) : "n/a"})`;
+    const lines = [`XLM chart test, rules as of version ${APP_VERSION} (built from your marks). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
       `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (${Math.round((H[last].t - H[from].t) / 86400)} days), after 4 days read to find ranges and the longer picture. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
-      `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} at a loss (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).${mine.held > 0 ? ` ${usd.format(mine.held)} still held.` : ""}`,
+      `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} at a loss (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).`,
+      `Realized P/L: ${plx(sells.reduce((a, e) => a + e.pl, 0), sells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${mine.held > 0 ? `${plx(mine.held - mine.basis, mine.basis)} on ${usd.format(mine.held)} still held` : "nothing held"}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
-      `Ranges are read from the last 24 hours; buys are $100 each. "Established" means, when the range breaks: XLM bounced off the floor 3+ times in 24 hours, XLM stayed within 10% for 4 days, and Bitcoin made no new 48-hour low in the last 12 hours.${B ? "" : " Bitcoin prices didn't load, so no range counted as established."}${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
-      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell and tap the chart. Then Copy all and send it to Claude.`,
-      "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${e.pl >= 0 ? "+" : "−"}${usd.format(Math.abs(e.pl))})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
+      `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $20 adds as it goes sideways or lower. When a range breaks: hold and add $20 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
+      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell, type the dollar amount in the box, and tap the chart. Then Copy all and send it to Claude.`,
+      "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
     showReplay(lines.join("\n\n").replace("\n\nTRADES\n\n", "\n\nTRADES\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
     drawXlmChart(M, ev, bands, H[from].t, H.slice(from - WN), replayText, fee);
   } catch (e) { showReplay(`Couldn't run the XLM chart test: ${e.message || e}.`); }
@@ -3688,10 +3692,16 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   const pr = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
   const sync = () => {
     // One sentence per mark. Each sell is paired with the earliest buy not yet sold, sized at $300 (the range pool), after fees both ways.
+    let hq = 0, hc = 0;
     const rows = [], open = [], ord = [...mine].sort((u, v) => (u.t ?? u.t0) - (v.t ?? v.t0));
     for (const m of ord) {
       if (m.kind === "range") { rows.push(`Range detected here: ${ft(m.t0)} to ${ft(m.t1)}, floor ${pr(m.lo)}, ceiling ${pr(m.hi)}. Gap ${((m.hi / m.lo - 1) * 100).toFixed(2)}%, ${((m.hi * (1 - fee) / (m.lo * (1 + fee)) - 1) * 100).toFixed(2)}% after fees.`); continue; }
-      if (m.kind === "buy") { open.push(m); rows.push(`Buy detected here: ${ft(m.t)} at ${pr(m.p)}.`); continue; }
+      if (m.kind === "buy") { open.push(m); if (m.usd) { hq += m.usd * (1 - fee) / m.p; hc += m.usd; } rows.push(`Buy detected here: ${ft(m.t)} at ${pr(m.p)}${m.usd ? `, ${usd.format(m.usd)}` : ""}.`); continue; }
+      if (m.usd && hq > 0) {
+        const coins = Math.min(hq, m.usd / m.p), got = coins * m.p * (1 - fee), basis = hc * coins / hq; hq -= coins; hc -= basis; open.shift();
+        rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, ${usd.format(coins * m.p)}, against your average cost of ${pr(basis / coins / (1 - fee))}. ${got >= basis ? "Profit +" : "Loss −"}${usd.format(Math.abs(got - basis))} (${got >= basis ? "+" : "−"}${(Math.abs(got / basis - 1) * 100).toFixed(2)}%) after fees.${hq * m.p < 0.5 ? " That sold all you held." : ""}`);
+        continue;
+      }
       if (!open.length) { rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, but no buy before it.`); continue; }
       const avgP = open.reduce((a, o) => a + o.p, 0) / open.length; open.shift();
       const bm = { p: avgP }, r = m.p * (1 - fee) / (bm.p * (1 + fee)) - 1;
@@ -3751,6 +3761,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
         const xx = x(idx(m.t)), yy = y(m.p), col = m.kind === "buy" ? "#e8890c" : "#8046c8";
         g.fillStyle = col; g.beginPath(); g.arc(xx, yy, 9, 0, Math.PI * 2); g.fill();
         g.fillStyle = "#fff"; g.font = "bold 11px system-ui, sans-serif"; g.fillText(m.kind === "buy" ? "B" : "S", xx - 4, yy + 4); g.font = "11px system-ui, sans-serif";
+        if (m.usd) { g.fillStyle = ink; g.fillText("$" + m.usd, xx + 11, yy + 4); }
       }
     }
   };
@@ -3770,6 +3781,9 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   const hint = document.createElement("div"); hint.style.cssText = "font-size:14px;margin-top:6px;color:#8046c8;font-weight:600"; box.append(hint);
   modes.range.addEventListener("click", () => { hint.textContent = "Range: tap the floor where the range starts."; });
   for (const k of ["pan", "buy", "sell"]) modes[k].addEventListener("click", () => { hint.textContent = ""; });
+  const amt = document.createElement("input"); amt.type = "number"; amt.inputMode = "decimal"; amt.min = "0"; amt.step = "any"; amt.placeholder = "$ amount";
+  amt.setAttribute("aria-label", "Dollar amount for the next buy or sell mark"); amt.style.cssText = "width:110px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit";
+  bar2.append(amt);
   setMode("pan"); sync();
   let dragX = null, down = null;
   cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); down = at(e); dragX = e.clientX; });
@@ -3787,7 +3801,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
         if (a1.t !== a2.t && a1.p !== a2.p) mine.push({ kind: "range", t0: Math.min(a1.t, a2.t), t1: Math.max(a1.t, a2.t), lo: Math.min(a1.p, a2.p), hi: Math.max(a1.p, a2.p) });
         rangeTaps.length = 0;
       }
-    } else if ((mode === "buy" || mode === "sell") && q) mine.push({ kind: mode, t: q.t, p: q.p });
+    } else if ((mode === "buy" || mode === "sell") && q) { const u = parseFloat(amt.value); mine.push({ kind: mode, t: q.t, p: q.p, usd: u > 0 ? u : 0 }); }
     if (mode !== "pan") { sync(); if (mode === "range" && rangeTaps.length) hint.textContent = "Range: now tap the ceiling where the range ends."; else hint.textContent = mode === "range" ? "Range saved. Tap the floor where the next range starts." : ""; }
     temp = null; dragX = null; down = null; draw();
   });
