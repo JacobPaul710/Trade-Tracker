@@ -311,6 +311,23 @@ details[open] summary { margin-bottom: 12px; }
   .sigWatch { padding: 4px 8px; }
   .cashRow input { padding: 4px 8px; }
 }
+
+/* Watch screen: shown instead of everything else while no XLM is held. */
+.watch[hidden] { display: none; }
+.wrap.watching > section:not(.watch) { display: none; }
+.watch { display: grid; gap: 12px; grid-template-rows: auto minmax(0, 1fr); }
+.watchHeadRow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.watchBuy { padding: 12px 28px; font-size: 18px; }
+.watchGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; }
+.watchPanel { display: flex; flex-direction: column; min-height: 0; }
+.watchTop { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.watchSym { font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
+.watchPrice { font-size: 30px; font-variant-numeric: tabular-nums; }
+@media (min-width: 900px) {
+  .wrap > .watch { grid-column: 1 / -1; grid-row: 2 / 4; }
+  .watchGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .watchPrice { font-size: 38px; }
+}
 </style>
 </head>
 <body>
@@ -323,6 +340,23 @@ details[open] summary { margin-bottom: 12px; }
     </div>
     <span class="pill off" id="liveBadge"><span class="dot"></span><span id="liveText">Prices off</span></span>
   </header>
+
+  <section class="card watch" id="watch" aria-labelledby="watchHead" hidden>
+    <div class="watchHeadRow">
+      <h2 id="watchHead">Watching</h2>
+      <button type="button" class="btn primary watchBuy" id="watchBuy">Buy</button>
+    </div>
+    <div class="watchGrid">
+      <div class="watchPanel">
+        <div class="watchTop"><span class="watchSym">XLM</span><strong class="watchPrice" id="watchXlmPrice">Waiting…</strong></div>
+        <div class="chartBox" id="watchXlmBox"><p class="fine">Loading chart…</p></div>
+      </div>
+      <div class="watchPanel">
+        <div class="watchTop"><span class="watchSym">BTC</span><strong class="watchPrice" id="watchBtcPrice">Waiting…</strong></div>
+        <div class="chartBox" id="watchBtcBox"><p class="fine">Loading chart…</p></div>
+      </div>
+    </div>
+  </section>
 
   <section class="card hero" aria-labelledby="totalsHead">
     <div>
@@ -493,7 +527,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.2</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.3</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -540,6 +574,7 @@ const el = {
   sigList: $("sigList"), sigNews: $("sigNews"), sigNewsHead: $("sigNewsHead"), sigNote: $("sigNote"), sigLog: $("sigLog"), sigLogSum: $("sigLogSum"), sigMem: $("sigMem"), sigMemSum: $("sigMemSum"), sigWhyBox: $("sigWhyBox"), buysBox: $("buysBox")
 };
 
+const watchEl = { sec: $("watch"), buy: $("watchBuy"), px: { XLM: $("watchXlmPrice"), BTC: $("watchBtcPrice") }, box: { XLM: $("watchXlmBox"), BTC: $("watchBtcBox") } };
 let trades = [];   // { id, coin, qty, price, at, side: "sell" for sales, otherwise a buy }
 let side = "buy";  // the form: buy or sell
 let prices = {};   // symbol -> { price, change }
@@ -1320,7 +1355,7 @@ function chartSize(box, phoneHeight) {
   return { W: Math.round(w), H: h };
 }
 
-function drawCandles(allCandles, def) {
+function drawCandles(allCandles, def, box = el.chartBox, sym = chartSym) {
   const total = allCandles.length;
   const endIdx = total - Math.min(chartEnd, Math.max(0, total - 1));
   const startIdx = Math.max(0, endIdx - Math.min(chartVisible, total));
@@ -1330,8 +1365,8 @@ function drawCandles(allCandles, def) {
   const lines = [];
   for (const ind of INDICATORS) if (activeInd[ind.key]) for (const ln of indicatorLines(ind.key, closes)) lines.push({ ...ln, values: ln.values.slice(startIdx, endIdx) });
   // Break-even price: the average entry price of the coin on the chart, as a flat line.
-  if (activeInd.be) { const a = avgEntry(chartSym); if (a) lines.push({ values: candles.map(() => a), color: "var(--danger)", dash: "6 4" }); }
-  const { W, H } = chartSize(el.chartBox, 272), L = 62, R = 8, T = 10, B = 42;
+  if (activeInd.be) { const a = avgEntry(sym); if (a) lines.push({ values: candles.map(() => a), color: "var(--danger)", dash: "6 4" }); }
+  const { W, H } = chartSize(box, 272), L = 62, R = 8, T = 10, B = 42;
   const pw = W - L - R, ph = H - T - B;
   const extra = lines.flatMap((ln) => ln.values.filter((v) => v !== null));
   const hi0 = Math.max(...candles.map((c) => c.high), ...extra), lo0 = Math.min(...candles.map((c) => c.low), ...extra);
@@ -1433,6 +1468,27 @@ async function loadChart(force) {
     el.chartBox.replaceChildren(text("p", "fine", `Couldn't load the ${chartSym} chart. Check your connection.`));
   }
 }
+
+// ---- Watch screen: while no XLM is held, only the XLM and Bitcoin prices and charts show, plus a Buy button ----
+let watchOverride = false, watchLoadedAt = 0, watchBusy = false;
+const watchData = {};
+const watchOn = () => !!watchEl.sec && !watchEl.sec.hidden;
+function updateWatchPrices() {
+  for (const s of ["XLM", "BTC"]) watchEl.px[s].textContent = prices[s] ? usdAvg.format(prices[s].price) : "Waiting…";
+}
+async function loadWatch(force) {
+  if (watchBusy || (!force && Date.now() - watchLoadedAt < CANDLE_TTL)) return;
+  watchBusy = true; watchLoadedAt = Date.now();
+  const def = CANDLE_SIZES[chartIdx];
+  try {
+    for (const s of ["XLM", "BTC"]) {
+      try { watchData[s] = groupCandles(await fetchCandles(s, def, force), def); }
+      catch (e) { if (!watchData[s]) watchEl.box[s].replaceChildren(text("p", "fine", `Couldn't load the ${s} chart. Check your connection.`)); continue; }
+      if (watchOn()) watchEl.box[s].replaceChildren(drawCandles(watchData[s], def, watchEl.box[s], s));
+    }
+  } finally { watchBusy = false; }
+}
+watchEl.buy.addEventListener("click", () => { watchOverride = true; render(); $("addHead").scrollIntoView({ block: "start" }); });
 
 // ---- Live prices: Coinbase first, CoinGecko as backup -----------------------
 async function fetchCoinbase(sym) {
@@ -1646,7 +1702,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.2";
+const APP_VERSION = "0.9.3";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -4073,6 +4129,15 @@ function render() {
   el.histBuy.textContent = `Buy (${buyCount})`; el.histSell.textContent = `Sell (${sellCount})`;
   el.histBuy.setAttribute("aria-pressed", String(histSide === "buy")); el.histSell.setAttribute("aria-pressed", String(histSide === "sell"));
   const { by, total, realized, sales } = summarize(trades);
+  // No XLM held: the watch screen replaces everything else. The Buy button turns it off until XLM is held again.
+  {
+    const holding = (by.XLM?.qty || 0) > 1e-6;
+    if (holding) watchOverride = false;
+    const watching = !holding && !watchOverride;
+    document.querySelector("main.wrap").classList.toggle("watching", watching);
+    watchEl.sec.hidden = !watching;
+    if (watching) { updateWatchPrices(); loadWatch(false); }
+  }
   // Realized P/L, with its percent of everything paid in.
   el.realizedUsd.textContent = realized === 0 ? usd.format(0) : signed(realized);
   el.realizedUsd.className = realized > 0 ? "pl-up" : realized < 0 ? "pl-down" : "";
@@ -4370,7 +4435,7 @@ document.addEventListener("visibilitychange", () => {
 });
 // Buys added on another device show up here within a minute, without tapping anything.
 setInterval(() => { if (!document.hidden) pullNow(); }, 10 * 1000);
-setInterval(() => { if (!document.hidden && trades.length) loadPrices(); }, 5000);
+setInterval(() => { if (!document.hidden && (trades.length || watchOn())) loadPrices(watchOn() ? ["XLM", "BTC"] : []); }, 5000);
 
 el.when.value = ymd(new Date());
 loadLocal();
@@ -4388,6 +4453,7 @@ $("zoomInBtn").addEventListener("click", () => zoom(-1));
 $("zoomOutBtn").addEventListener("click", () => zoom(1));
 $("zoomAllBtn").addEventListener("click", () => { if (chartData) chartVisible = chartData.candles.length; chartEnd = 0; redrawChart(); });
 setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE_TTL);
+setInterval(() => { if (!document.hidden && watchOn()) loadWatch(true); }, CANDLE_TTL);
 setInterval(() => { if (!document.hidden && trades.length) loadPortfolio(true); }, PORT_TTL);
 setInterval(() => { if (!document.hidden && chartSym) loadSignalData(true); }, 60 * 1000);
 el.cash.addEventListener("focus", () => { const v = cashNow(); el.cash.value = v === null ? "" : String(Math.round(v * 100) / 100); el.cash.select(); });
@@ -4398,7 +4464,7 @@ el.cash.addEventListener("input", () => { clearTimeout(cashTimer); cashTimer = s
 document.addEventListener("visibilitychange", () => { if (document.hidden && document.activeElement === el.cash) commitCash(); });
 el.cash.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.cash.blur(); } });
 el.sigWhyBox.addEventListener("toggle", refitBuys);
-if (trades.length) loadPrices();
+if (trades.length || watchOn()) loadPrices(watchOn() ? ["XLM", "BTC"] : []);
 
 // Lava lamp background, drawn behind the cards on screens wider than a phone. Bounce only, blobs rise from below the bottom edge.
 (function lavaBackground() {
