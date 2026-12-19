@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.1</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.2</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.1";
+const APP_VERSION = "0.9.2";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3573,6 +3573,25 @@ async function runXlmChart() {
       const net = ceil * (1 - fee) / (floor * (1 + fee)) - 1;
       return { ok: net > NETMIN && tl >= 2 && th >= 2, floor, ceil, tl };
     };
+    // 0.9.2, from what you said: ranges sit between two round numbers (0.12 to 0.125, then 0.125 to 0.13), and a new range starts when price leaves or can't hold the old one.
+    // Rules fixed before any result was seen: the two round numbers around the current price (step = 5 of the price's third digit, 0.005 at 12 cents); 24 hours of candles;
+    // at least 80% of the closes between them; no low more than a quarter-step under the floor or high more than a quarter-step over the ceiling; the floor touched twice, the ceiling once; the gap clears fees.
+    let roundOn = false;
+    const detectRound = (i) => {
+      const N = 24;
+      if (i < N - 1) return { ok: false };
+      const c0 = H[i].c, step = 5 * Math.pow(10, Math.floor(Math.log10(c0)) - 2);
+      const L = Math.floor(c0 / step + 1e-9) * step, U = L + step;
+      const W = H.slice(i - (N - 1), i + 1);
+      const inside = W.filter((r) => r.c >= L - 0.1 * step && r.c <= U + 0.1 * step).length;
+      const lo = Math.min(...W.map((r) => r.l)), hi = Math.max(...W.map((r) => r.h));
+      if (inside < 0.8 * N || lo < L - 0.25 * step || hi > U + 0.25 * step) return { ok: false };
+      let tl = 0, th = 0, a = -9, b = -9;
+      W.forEach((r, j) => { if (r.l <= L + 0.15 * step && j - a >= 3) { tl++; a = j; } if (r.h >= U - 0.15 * step && j - b >= 3) { th++; b = j; } });
+      const net = U * (1 - fee) / (L * (1 + fee)) - 1;
+      return { ok: net > NETMIN && tl >= 2 && th >= 1, floor: L, ceil: U, tl };
+    };
+    const rangeAt = (i) => { if (roundOn) { const r = detectRound(i); if (r.ok) return r; } return detect(i); };
     const from = Math.max(WN, H.findIndex((r) => r.t >= start + WARM)), last = H.length - 1;
     const bands = [];
     for (let i = from; i < last; i++) { const rg = detect(i); if (rg.ok) bands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: rg.floor, ceil: rg.ceil }); }
@@ -3625,7 +3644,7 @@ async function runXlmChart() {
         if (f >= 0.999) { q = 0; cp = 0; cr = 0; avgDown = false; adds = 0; lvl = 0; ref = null; }
       };
       for (let i = from; i < last; i++) {
-        const rg = detect(i), c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t, green = c > H[i].o;
+        const rg = rangeAt(i), c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t, green = c > H[i].o;
         if (rangeLive && lastRg && c < lastRg.floor * BRK) {
           if (q > 0 && !avgDown) {
             // 0.8.98, from your marks: the Dec 13-14 range (1.5% gap, didn't pay fees) you cut; the Dec 14-17 range (3.7% gap) you held
@@ -3662,6 +3681,11 @@ async function runXlmChart() {
     const atFee = (f) => { const keep = fee; fee = f; const r = runYours(); fee = keep; return r; };
     const lim50 = atFee(0.005), lim35 = atFee(0.0035);
     const old = runOld(), mine = runYours(), notes = mine.ev.filter((e) => e.side === "note"), ev = mine.ev.filter((e) => e.side !== "note"), fin = mine.fin;
+    roundOn = true;
+    const rnd = runYours(), rbands = [];
+    for (let i = from; i < last; i++) { const rg = rangeAt(i); if (rg.ok) rbands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: rg.floor, ceil: rg.ceil }); }
+    roundOn = false;
+    const rev = rnd.ev.filter((e) => e.side !== "note"), rsells = rev.filter((e) => e.side === "sell");
     const sells = ev.filter((e) => e.side === "sell"), osells = old.ev.filter((e) => e.side === "sell");
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => e.pl <= 0);
     const plx = (v, base) => `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))} (${base > 0 ? pc(v / base) : "n/a"})`;
@@ -3670,12 +3694,14 @@ async function runXlmChart() {
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} at a loss (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).`,
       `Realized P/L: ${plx(sells.reduce((a, e) => a + e.pl, 0), sells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${mine.held > 0 ? `${plx(mine.held - mine.basis, mine.basis)} on ${usd.format(mine.held)} still held` : "nothing held"}.`,
       `With limit orders (maker fees), same rules: at 0.50% each way ${pc(lim50.fin / 1000 - 1)} (${lim50.ev.filter((e) => e.side === "sell").length} sells); at 0.35% each way, after $10K of monthly volume, ${pc(lim35.fin / 1000 - 1)} (${lim35.ev.filter((e) => e.side === "sell").length} sells). Lower fees also make narrower ranges worth trading.`,
+      `With round-number ranges added (new, same days): ${pc(rnd.fin / 1000 - 1)}, against ${pc(fin / 1000 - 1)} without. ${rev.length - rsells.length} buys, ${rsells.length} sells: ${rsells.filter((e) => e.pl > 0).length} in profit (${usd.format(rsells.filter((e) => e.pl > 0).reduce((a, e) => a + e.pl, 0))}), ${rsells.filter((e) => e.pl <= 0).length} at a loss (${usd.format(rsells.filter((e) => e.pl <= 0).reduce((a, e) => a + e.pl, 0))}). Realized: ${plx(rsells.reduce((a, e) => a + e.pl, 0), rsells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${rnd.held > 0 ? `${plx(rnd.held - rnd.basis, rnd.basis)} on ${usd.format(rnd.held)} still held` : "nothing held"}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
-      `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
-      `Chart: 1-minute candles. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell, type the dollar amount in the box, and tap the chart. Then Copy all and send it to Claude.`,
-      "TRADES", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."])];
-    showReplay(lines.join("\n\n").replace("\n\nTRADES\n\n", "\n\nTRADES\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
-    drawXlmChart(M, ev, bands, H[from].t, H.slice(from - WN), replayText, fee);
+      `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet. Round-number ranges (new): the two round numbers around the price, like 0.12 and 0.125; 24 hours of candles, 80% of closes between them, floor touched twice, ceiling once, gap clears fees; the old 48-hour reading is the fallback.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
+      `Chart: 1-minute candles, showing the round-number version's trades and ranges. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell, type the dollar amount in the box, and tap the chart. Then Copy all and send it to Claude.`,
+      "TRADES (current rules)", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."]),
+      "TRADES (with round-number ranges)", ...(rev.length ? rev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades."])];
+    showReplay(lines.join("\n\n").replace(/\n\n(TRADES[^\n]*)\n\n/g, "\n\n$1\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
+    drawXlmChart(M, rev, rbands, H[from].t, H.slice(from - WN), replayText, fee);
   } catch (e) { showReplay(`Couldn't run the XLM chart test: ${e.message || e}.`); }
   finally { blindBusy = false; }
 }
