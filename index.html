@@ -493,7 +493,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.0</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.1</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1646,7 +1646,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.0";
+const APP_VERSION = "0.9.1";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3529,10 +3529,13 @@ async function runXlmChart() {
   blindBusy = true;
   const sym = "XLM", WN = 48, NETMIN = 0.005, BRK = 1;
   let fee = feeRate().rate;
-  const WARM = 4 * 86400, SPAN = 3 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
-  const earliest = now - 365 * 86400, latest = now - 3600 - WARM - SPAN;
-  // Fixed to Dec 14, 2026 (your time) through now, as you asked; the 2 days before are read only to find the first range.
-  const start = new Date(2026, 11, 14).getTime() / 1000 - WARM, end = now;
+  const WARM = 4 * 86400, SPAN = 5 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
+  // A random 5-day stretch in the last year that ends before Dec 10, 2026 (your time), so it never overlaps the Dec 10-18 days the rules were built on. The 4 days before it are read only to find the first range.
+  const earliest = Math.max(now - 365 * 86400, new Date(2025, 11, 20).getTime() / 1000), latest = new Date(2026, 11, 10).getTime() / 1000 - SPAN;
+  const first = new Date(earliest * 1000); first.setHours(0, 0, 0, 0);
+  const dayOne = first.getTime() / 1000 + 86400, days = Math.max(1, Math.floor((latest - dayOne) / 86400));
+  const begin = new Date((dayOne + Math.floor(Math.random() * days) * 86400) * 1000); begin.setHours(0, 0, 0, 0);
+  const start = begin.getTime() / 1000 - WARM, end = begin.getTime() / 1000 + SPAN;
   const fmt = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
   const p4 = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
@@ -3816,7 +3819,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   window.addEventListener("resize", draw);
   requestAnimationFrame(draw);
 }
-document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It loads Dec 14 to now of XLM 1-minute candles (under a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
+document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It picks a new random 5 days of XLM 1-minute candles, never Dec 10 or later (about a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
