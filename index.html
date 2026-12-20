@@ -314,7 +314,11 @@ details[open] summary { margin-bottom: 12px; }
 
 /* Watch screen: shown instead of everything else while no XLM is held. */
 .watch[hidden] { display: none; }
-.wrap.watching > section:not(.watch) { display: none; }
+.wrap.watching > section:not(.watch):not(.odds) { display: none; }
+.odds { display: grid; gap: 10px; }
+.oddsRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.oddsRow label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.oddsPct { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; }
 .watch { display: grid; gap: 12px; grid-template-rows: auto minmax(0, 1fr); }
 .watchHeadRow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .watchBuy { padding: 12px 28px; font-size: 18px; }
@@ -356,6 +360,16 @@ details[open] summary { margin-bottom: 12px; }
         <div class="chartBox" id="watchBtcBox"><p class="fine">Loading chart…</p></div>
       </div>
     </div>
+  </section>
+
+  <section class="card odds" id="odds" aria-labelledby="oddsHead">
+    <h2 id="oddsHead">Chance XLM reaches a price</h2>
+    <div class="oddsRow">
+      <label for="oddsTarget">Price to reach<input class="num" id="oddsTarget" type="number" inputmode="decimal" step="any" placeholder="0.124"></label>
+      <label for="oddsHours">Within (hours)<input class="num" id="oddsHours" type="number" inputmode="decimal" min="1" step="1" value="1"></label>
+    </div>
+    <div class="oddsPct" id="oddsPct">Enter a price</div>
+    <p class="fine" id="oddsNote"></p>
   </section>
 
   <section class="card hero" aria-labelledby="totalsHead">
@@ -527,7 +541,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.10</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.11</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1490,6 +1504,39 @@ async function loadWatch(force) {
 }
 watchEl.buy.addEventListener("click", () => { watchOverride = true; render(); $("addHead").scrollIntoView({ block: "start" }); });
 
+// ---- Chance XLM reaches a price within some hours: how often it happened in the last 30 days of hourly candles ----
+const oddsEl = { target: $("oddsTarget"), hours: $("oddsHours"), pct: $("oddsPct"), note: $("oddsNote") };
+let oddsRows = null, oddsLoadedAt = 0, oddsBusy = false;
+try { const o = JSON.parse(localStorage.getItem("costbasis.odds.v1") || "{}"); if (o.target) oddsEl.target.value = o.target; if (o.hours) oddsEl.hours.value = o.hours; } catch (e) {}
+async function oddsLoad() {
+  if (oddsBusy || (oddsRows && Date.now() - oddsLoadedAt < 600000)) return;
+  oddsBusy = true;
+  try { oddsRows = await hourlyRows("XLM", 30); oddsLoadedAt = Date.now(); } catch (e) { oddsEl.note.textContent = "Couldn't load XLM history. Check your connection."; }
+  finally { oddsBusy = false; }
+  oddsUpdate();
+}
+function oddsUpdate() {
+  const target = parseFloat(oddsEl.target.value), h = Math.max(1, Math.round(parseFloat(oddsEl.hours.value) || 1)), px = prices.XLM && prices.XLM.price;
+  try { localStorage.setItem("costbasis.odds.v1", JSON.stringify({ target: oddsEl.target.value, hours: oddsEl.hours.value })); } catch (e) {}
+  if (!(target > 0)) { oddsEl.pct.textContent = "Enter a price"; oddsEl.note.textContent = ""; return; }
+  if (!px) { oddsEl.pct.textContent = "…"; oddsEl.note.textContent = "Waiting for the XLM price."; return; }
+  if (!oddsRows) { oddsEl.pct.textContent = "…"; oddsEl.note.textContent = "Loading the last 30 days of XLM."; oddsLoad(); return; }
+  const move = target / px - 1, up = move >= 0, R = oddsRows;
+  let n = 0, hit = 0;
+  for (let i = 0; i + h <= R.length; i++) {
+    n++;
+    if (up) { let mx = -Infinity; for (let k = i; k < i + h; k++) mx = Math.max(mx, R[k].h); if (mx / R[i].o - 1 >= move) hit++; }
+    else { let mn = Infinity; for (let k = i; k < i + h; k++) mn = Math.min(mn, R[k].l); if (mn / R[i].o - 1 <= move) hit++; }
+  }
+  if (!n) { oddsEl.pct.textContent = "n/a"; oddsEl.note.textContent = "Not enough history."; return; }
+  oddsEl.pct.textContent = (100 * hit / n).toFixed(1) + "%";
+  oddsEl.note.textContent = `${usdAvg.format(px)} now, ${up ? "up" : "down"} ${(Math.abs(move) * 100).toFixed(2)}% to ${usdAvg.format(target)} within ${h} hour${h > 1 ? "s" : ""}. It happened in ${hit} of the last ${n} ${h}-hour windows (touching, counted from each hour's open). Past frequency, not a promise.`;
+}
+oddsEl.target.addEventListener("input", oddsUpdate);
+oddsEl.hours.addEventListener("input", oddsUpdate);
+setInterval(() => { if (!document.hidden && oddsEl.target.value) oddsUpdate(); }, 3000);
+oddsUpdate();
+
 // ---- Live prices: Coinbase first, CoinGecko as backup -----------------------
 async function fetchCoinbase(sym) {
   const r = await fetch(`https://api.coinbase.com/v2/prices/${sym}-USD/spot`);
@@ -1702,7 +1749,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.10";
+const APP_VERSION = "0.9.11";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
