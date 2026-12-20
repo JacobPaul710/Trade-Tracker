@@ -527,7 +527,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.3</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.4</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1702,7 +1702,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.3";
+const APP_VERSION = "0.9.4";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3742,6 +3742,27 @@ async function runXlmChart() {
     for (let i = from; i < last; i++) { const rg = rangeAt(i); if (rg.ok) rbands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: rg.floor, ceil: rg.ceil }); }
     roundOn = false;
     const rev = rnd.ev.filter((e) => e.side !== "note"), rsells = rev.filter((e) => e.side === "sell");
+    // 0.9.4: the no-ranges baseline you described. Rules fixed before any result: buy $50 at any hour, add $50 each time a close is 1% under the last buy,
+    // sell a third at break-even, +2% and +4% over the average cost after fees. No ranges, Bitcoin or news. Optional stop: sell everything when a close is that far under the average cost.
+    const baseRun = (s0, STOP) => {
+      let cash = 1000, qty = 0, cost = 0, lastBuy = 0, lvl = 0, stopped = false;
+      const LV = [0, 0.02, 0.04];
+      const bBuy = (amt, px) => { amt = Math.min(amt, cash); cash -= amt; qty += amt * (1 - fee) / px; cost += amt; lastBuy = px; lvl = 0; };
+      bBuy(50, H[s0 + 1].o);
+      for (let j = s0 + 1; j < last; j++) {
+        const c = H[j].c, px = H[j + 1].o, avg = cost / qty, net = px * (1 - fee) / avg - 1;
+        if (STOP && c <= avg * (1 - STOP)) { cash += qty * px * (1 - fee); qty = 0; stopped = true; break; }
+        if (lvl < 3 && net >= LV[lvl]) { const f = 1 / (3 - lvl), q = qty * f; cash += q * px * (1 - fee); cost -= cost * f; qty -= q; lvl++; if (lvl >= 3) { qty = 0; break; } continue; }
+        if (c <= lastBuy * 0.99 && cash >= 1) bBuy(50, px);
+      }
+      return { pl: cash + qty * H[last].c * (1 - fee) - 1000, stopped };
+    };
+    const baseSum = (STOP) => {
+      const R = []; for (let s0 = from; s0 < last - 12; s0++) R.push(baseRun(s0, STOP));
+      if (!R.length) return "not enough hours";
+      const pl = R.map((r) => r.pl).sort((a, b) => a - b), n = pl.length;
+      return `${R.filter((r) => r.pl > 0).length} of ${n} starts ended up. Typical ${signed(pl[n >> 1])}, average ${signed(pl.reduce((a, b) => a + b, 0) / n)}, worst ${signed(pl[0])}, best ${signed(pl[n - 1])}${STOP ? `. The stop hit in ${R.filter((r) => r.stopped).length}` : ""}`;
+    };
     const sells = ev.filter((e) => e.side === "sell"), osells = old.ev.filter((e) => e.side === "sell");
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => e.pl <= 0);
     const plx = (v, base) => `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))} (${base > 0 ? pc(v / base) : "n/a"})`;
@@ -3751,6 +3772,7 @@ async function runXlmChart() {
       `Realized P/L: ${plx(sells.reduce((a, e) => a + e.pl, 0), sells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${mine.held > 0 ? `${plx(mine.held - mine.basis, mine.basis)} on ${usd.format(mine.held)} still held` : "nothing held"}.`,
       `With limit orders (maker fees), same rules: at 0.50% each way ${pc(lim50.fin / 1000 - 1)} (${lim50.ev.filter((e) => e.side === "sell").length} sells); at 0.35% each way, after $10K of monthly volume, ${pc(lim35.fin / 1000 - 1)} (${lim35.ev.filter((e) => e.side === "sell").length} sells). Lower fees also make narrower ranges worth trading.`,
       `With round-number ranges added (new, same days): ${pc(rnd.fin / 1000 - 1)}, against ${pc(fin / 1000 - 1)} without. ${rev.length - rsells.length} buys, ${rsells.length} sells: ${rsells.filter((e) => e.pl > 0).length} in profit (${usd.format(rsells.filter((e) => e.pl > 0).reduce((a, e) => a + e.pl, 0))}), ${rsells.filter((e) => e.pl <= 0).length} at a loss (${usd.format(rsells.filter((e) => e.pl <= 0).reduce((a, e) => a + e.pl, 0))}). Realized: ${plx(rsells.reduce((a, e) => a + e.pl, 0), rsells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${rnd.held > 0 ? `${plx(rnd.held - rnd.basis, rnd.basis)} on ${usd.format(rnd.held)} still held` : "nothing held"}.`,
+      `No-ranges baseline (buy $50 at any hour, add $50 each 1% lower, sell thirds at break-even, +2%, +4%), tried from every hour of the stretch: ${baseSum(0)}. With a 10% stop under your average cost: ${baseSum(0.1)}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
       `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet. Round-number ranges (new): the two round numbers around the price, like 0.12 and 0.125; 24 hours of candles, 80% of closes between them, floor touched twice, ceiling once, gap clears fees; the old 48-hour reading is the fallback.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
       `Chart: 1-minute candles, showing the round-number version's trades and ranges. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell, type the dollar amount in the box, and tap the chart. Then Copy all and send it to Claude.`,
