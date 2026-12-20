@@ -541,7 +541,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.12</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.13</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1749,7 +1749,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.12";
+const APP_VERSION = "0.9.13";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3796,8 +3796,8 @@ async function runXlmChart() {
     // SELL everything (never at break-even or a loss, no stop) when price comes up to the round-number ceiling. After a breakout with nothing held, it waits for a new area to settle.
     const stepOf = (v) => 5 * Math.pow(10, Math.floor(Math.log10(v)) - 2);
     const bandOf = (v, st) => Math.floor(v / st + 1e-9);
-    // Your numbers for 0.12 (band 0.005): the floor counts from 0.1190 (0.001 under) up to 0.1219 (0.0019 over); the ceiling mirrors it.
-    const OUT = 0.001 / 0.005, IN = 0.0019 / 0.005;
+    // Your numbers (band 0.005): a 0.12 floor counts from 0.1160 (0.004 under) up to 0.1225 (0.0025 over). A ceiling such as 0.125 starts at 0.125 and counts up to 0.129 (0.004 over).
+    const OUT = 0.004 / 0.005, IN = 0.0025 / 0.005;
     const scanArea = (rows, i, minJ, minTouch) => {
       const st = stepOf(rows[i].c);
       let lo = Infinity, hi = -Infinity, n = 0;
@@ -3812,7 +3812,7 @@ async function runXlmChart() {
         let tl = 0, th = 0, a1 = -9, b1 = -9;
         for (let j = i - n + 1; j <= i; j++) {
           if (rows[j].l <= F + IN * st && j - a1 >= 3) { tl++; a1 = j; }
-          if (rows[j].h >= G - IN * st && j - b1 >= 3) { th++; b1 = j; }
+          if (rows[j].h >= G && j - b1 >= 3) { th++; b1 = j; }
         }
         if (tl < minTouch || th < minTouch) return { ok: false };
       }
@@ -3851,8 +3851,8 @@ async function runXlmChart() {
           // The ceiling for this buy is the first round-number ceiling whose zone already pays after fees, not one that only pays a penny.
           const avg = cost / q, net = px * (1 - fee) / avg - 1;
           let U = area && c <= area.G + OUT * area.step ? area.G : (bandOf(c, st) + 1) * st;
-          while ((U - IN * st) * (1 - fee) / avg <= 1) U += st;
-          if (net > 0 && c >= U - IN * st) {
+          while (U * (1 - fee) / avg <= 1) U += st;
+          if (net > 0 && c >= U) {
             const got = q * px * (1 - fee);
             ev.push({ t: ft, px, side: "sell", why: `sold everything at the round-number ceiling ${U.toFixed(4)}`, usd: got, pl: got - cost });
             cash += got; q = 0; cost = 0; lastSold = px; dipAdds = 0; if (area) area.buys = 0; continue;
@@ -3918,7 +3918,7 @@ async function runXlmChart() {
       `With round-number ranges added (new, same days): ${pc(rnd.fin / 1000 - 1)}, against ${pc(fin / 1000 - 1)} without. ${rev.length - rsells.length} buys, ${rsells.length} sells: ${rsells.filter((e) => e.pl > 0).length} in profit (${usd.format(rsells.filter((e) => e.pl > 0).reduce((a, e) => a + e.pl, 0))}), ${rsells.filter((e) => e.pl <= 0).length} at a loss (${usd.format(rsells.filter((e) => e.pl <= 0).reduce((a, e) => a + e.pl, 0))}). Realized: ${plx(rsells.reduce((a, e) => a + e.pl, 0), rsells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${rnd.held > 0 ? `${plx(rnd.held - rnd.basis, rnd.basis)} on ${usd.format(rnd.held)} still held` : "nothing held"}.`,
       `YOUR METHOD as you described it (new, same days), XLM only: ${sDesc(sA)}`,
       sB ? `YOUR METHOD with Bitcoin steady too: ${sDesc(sB)}` : "YOUR METHOD with Bitcoin steady too: Bitcoin prices didn't load, so only the XLM-only line ran.",
-      `Your method, in short (it watches the price every minute): round numbers are the floors and ceilings (0.12, 0.125, 0.13). A 0.12 floor counts from 0.1190 up to 0.1219, and the ceiling mirrors it. The area is the latest stretch inside two neighbouring round bands whose floor and ceiling were already touched twice (three times while Bitcoin shows lower highs and lower lows, today against yesterday). No timer. It enters in the lower half with $100, or $50 if that is above your last sell. Each time price drops under the band of your last buy and under your average, it adds $20, twice at most, then waits for a new area and adds $50. It sells everything near the first round-number ceiling that already pays after fees, never at a loss, no stop.`,
+      `Your method, in short (it watches the price every minute): round numbers are the floors and ceilings (0.12, 0.125, 0.13). A 0.12 floor counts from 0.1160 up to 0.1225, and a ceiling such as 0.125 starts at 0.125 and counts up to 0.129. The area is the latest stretch inside two neighbouring round bands whose floor and ceiling were already touched twice (three times while Bitcoin shows lower highs and lower lows, today against yesterday). No timer. It enters in the lower half with $100, or $50 if that is above your last sell. Each time price drops under the band of your last buy and under your average, it adds $20, twice at most, then waits for a new area and adds $50. It sells everything near the first round-number ceiling that already pays after fees, never at a loss, no stop.`,
       `No-ranges baseline (buy $50 at any hour, add $50 each 1% lower, sell thirds at break-even, +2%, +4%), tried from every hour of the stretch: ${baseSum(0)}. With a 10% stop under your average cost: ${baseSum(0.1)}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
       `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet. Round-number ranges (new): the two round numbers around the price, like 0.12 and 0.125; 24 hours of candles, 80% of closes between them, floor touched twice, ceiling once, gap clears fees; the old 48-hour reading is the fallback.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
