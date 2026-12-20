@@ -527,7 +527,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.6</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.7</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1702,7 +1702,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.6";
+const APP_VERSION = "0.9.7";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3741,18 +3741,16 @@ async function runXlmChart() {
     // Fills are still at the next hour's open, so this only shows what the lower fee does, not perfect limit fills.
     const atFee = (f) => { const keep = fee; fee = f; const r = runYours(); fee = keep; return r; };
     const lim50 = atFee(0.005), lim35 = atFee(0.0035);
-    // 0.9.6, your method as you described it in your own words (no percentages):
-    // Round numbers are the floors and ceilings (5 at the price's third digit: 0.12, 0.125, 0.13 for XLM; 45,000, 45,500, 46,000 for Bitcoin).
-    // AREA: the latest stretch (at least 12 hours, up to a month back) whose closes fit inside two neighbouring round bands, and that was already tested before you enter: the floor and the ceiling each touched twice (your own two-touches rule).
-    // After a break it has to settle again for 12 hours before it counts.
-    // BUY at the low end (the lower half of the area): $100 to enter (the rest of the $1,000 stays in reserve), then $25 more each time price drops a fifth of a band under your last buy (44.9, 44.8, 44.7...), only while it is above the next round level down, and only under your average cost.
-    // If price falls through that level, buying stops and it waits for a new area to settle; then it toes in with $50 at the low end of the new area (under your average cost), and once that area is confirmed (floor and ceiling each touched twice) it puts in another $100 to even out the two prices. If price climbs out over the top, the area ends the same way.
-    // SELL a third as price comes up to the round-number ceiling (the top of the area, or the next round number above), only at a profit after fees, never at a loss, no stop; one third per ceiling as it climbs. Then it repeats.
-    // The Bitcoin version also wants Bitcoin settled (12 hours inside two round bands) before the first buy of an area.
+    // 0.9.7, your method from your own scenarios (no percentages):
+    // Round numbers are the floors and ceilings (0.12, 0.125, 0.13). The edges are fuzzy: 0.3 of a band either side still counts as that level.
+    // AREA: the latest stretch (12 hours or more, up to a month) inside two neighbouring round bands whose floor and ceiling were each already touched 2 times (3 times while Bitcoin is sliding, meaning lower than 24 and 48 hours ago).
+    // ENTER in the lower half of the area: $100 if that price is at or under your last sell (or you never sold), else $50. With Bitcoin sliding it needs the 3 touches.
+    // DIPS: each time price closes under the band of your last buy (and under your average), add $20, one per band. After a fall-through it waits for a new settled area, then adds $50.
+    // SELL everything (never at break-even or a loss, no stop) when price comes up to the round-number ceiling. After a breakout with nothing held, it waits for a new area to settle.
     const stepOf = (v) => 5 * Math.pow(10, Math.floor(Math.log10(v)) - 2);
     const bandOf = (v, st) => Math.floor(v / st + 1e-9);
-    const NEAR = 0.3; // 45.85 to 46.00 counts as "at the ceiling": 0.3 of a band (your numbers)
-    const scanArea = (rows, i, minJ, needTouch) => {
+    const NEAR = 0.3;
+    const scanArea = (rows, i, minJ, minTouch) => {
       const st = stepOf(rows[i].c);
       let lo = Infinity, hi = -Infinity, n = 0;
       for (let j = i; j > minJ && j >= 0 && n < 720; j--) {
@@ -3762,57 +3760,54 @@ async function runXlmChart() {
       }
       if (n < 12) return { ok: false };
       const F = bandOf(lo, st) * st, G = (bandOf(hi, st) + 1) * st;
-      if (needTouch) {
+      if (minTouch > 0) {
         let tl = 0, th = 0, a1 = -9, b1 = -9;
         for (let j = i - n + 1; j <= i; j++) {
           if (rows[j].l <= F + NEAR * st && j - a1 >= 3) { tl++; a1 = j; }
           if (rows[j].h >= G - NEAR * st && j - b1 >= 3) { th++; b1 = j; }
         }
-        if (tl < 2 || th < 2) return { ok: false };
+        if (tl < minTouch || th < minTouch) return { ok: false };
       }
       return { ok: true, F, G, step: st, n };
     };
-    const btcSettled = (i) => {
+    const btcSliding = (i) => {
       const k = bm ? bm.get(H[i].t) : undefined;
-      return k !== undefined && k >= 11 && scanArea(B, k, -1, false).ok;
+      return k !== undefined && k >= 48 && B[k].c < B[k - 24].c && B[k].c < B[k - 48].c;
     };
     const runSettled = (useBtc) => {
-      let cash = 1000, q = 0, cost = 0, lastBuy = 0, lvl = 0, lastSoldU = 0, area = null, brokeAt = -1;
+      let cash = 1000, q = 0, cost = 0, lastBuyFloor = 0, lastSold = 0, area = null, brokeAt = -1;
       const ev = [], bands = [];
-      const sBuy = (amt, px, t, why) => { amt = Math.min(amt, cash); cash -= amt; q += amt * (1 - fee) / px; cost += amt; lastBuy = px; lastSoldU = 0; ev.push({ t, px, side: "buy", why, usd: amt }); };
-      const sSell = (f, px, t, why) => {
-        const qq = q * f, got = qq * px * (1 - fee), basis = cost * f;
-        cash += got; ev.push({ t, px, side: "sell", why, usd: got, pl: got - basis }); q -= qq; cost -= basis;
-        if (f >= 0.999) { q = 0; cost = 0; lvl = 0; lastSoldU = 0; if (area) area.buys = 0; }
-      };
+      const sBuy = (amt, px, t, why, st) => { amt = Math.min(amt, cash); cash -= amt; q += amt * (1 - fee) / px; cost += amt; lastBuyFloor = bandOf(px, st) * st; ev.push({ t, px, side: "buy", why, usd: amt }); };
       const fmtA = (a) => `${a.F.toFixed(4)} to ${a.G.toFixed(4)}`;
       for (let i = from; i < last; i++) {
-        const c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t;
+        const c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t, st = stepOf(c);
         if (area) bands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: area.F, ceil: area.G });
-        // Sells first: a third as price comes up to the round-number ceiling, only at a profit after fees.
         if (q > 0) {
-          const avg = cost / q, net = px * (1 - fee) / avg - 1, st = area ? area.step : stepOf(c), U = area ? area.G : (bandOf(c, st) + 1) * st;
-          if (lvl < 3 && net > 0 && c >= U - NEAR * st && U > lastSoldU) {
-            const f = 1 / (3 - lvl); lvl++; lastSoldU = U;
-            sSell(f, px, ft, `sold ${f >= 0.999 ? "the rest" : "a third"} at the round-number ceiling ${U.toFixed(4)}`); continue;
+          const avg = cost / q, net = px * (1 - fee) / avg - 1, U = area ? area.G : (bandOf(c, st) + 1) * st;
+          if (net > 0 && c >= U - NEAR * st) {
+            const got = q * px * (1 - fee);
+            ev.push({ t: ft, px, side: "sell", why: `sold everything at the round-number ceiling ${U.toFixed(4)}`, usd: got, pl: got - cost });
+            cash += got; q = 0; cost = 0; lastSold = px; if (area) area.buys = 0; continue;
           }
         }
-        if (area && (c > area.G || c <= area.F - area.step + area.step / 5)) { area = null; brokeAt = i; }
-        if (!area) { const a = scanArea(H, i, brokeAt, false); if (a.ok && a.G * (1 - fee) / (a.F * (1 + fee)) > 1) area = { ...a, buys: 0, confirmed: false, big: false }; }
-        if (area && !area.confirmed) { const t = scanArea(H, i, brokeAt, true); if (t.ok && t.F === area.F && t.G === area.G) area.confirmed = true; }
+        if (area && (c > area.G || c < area.F - NEAR * area.step)) { area = null; brokeAt = i; }
+        if (!area) {
+          const tN = useBtc && btcSliding(i) ? 3 : 2;
+          const a = scanArea(H, i, brokeAt, tN);
+          if (a.ok && a.G * (1 - fee) / (a.F * (1 + fee)) > 1) area = { ...a, buys: 0 };
+        }
+        const low = area && c <= area.F + (area.G - area.F) / 2;
         if (q > 0) {
           const avg = cost / q;
-          if (area && cash >= 1 && c < avg) {
-            const low = c <= area.F + (area.G - area.F) / 2;
-            if (area.buys === 0 && low) { const big = area.confirmed; sBuy(Math.min(big ? 100 : 50, cash), px, ft, big ? `new area ${fmtA(area)} confirmed: $100 at the low end` : `toe in at the low end of the new area ${fmtA(area)}`); area.buys++; area.big = big; lvl = 0; }
-            else if (area.buys > 0 && area.confirmed && !area.big && low) { sBuy(Math.min(100, cash), px, ft, `area ${fmtA(area)} confirmed: $100 more to even out the average`); area.big = true; lvl = 0; }
-            else if (area.buys > 0 && c <= lastBuy - area.step / 5) { sBuy(Math.min(25, cash), px, ft, `averaging down a little inside ${fmtA(area)}`); area.buys++; lvl = 0; }
+          if (cash >= 1 && c < avg) {
+            if (c < lastBuyFloor - NEAR * st) { sBuy(20, px, ft, "dipped under the band of the last buy: small add", st); if (area) area.buys++; }
+            else if (area && area.buys === 0 && low) { sBuy(50, px, ft, `new floor settled, area ${fmtA(area)}`, st); area.buys++; }
           }
           continue;
         }
-        if (area && area.confirmed && cash >= 1 && c <= area.F + (area.G - area.F) / 2 && (area.buys === 0 || c <= lastBuy - area.step / 5) && (!useBtc || area.buys > 0 || btcSettled(i))) {
-          const first = area.buys === 0;
-          sBuy(Math.min(first ? 100 : 25, cash), px, ft, first ? `low end of the tested area ${fmtA(area)}` : `averaging down a little inside ${fmtA(area)}`); area.buys++; if (first) area.big = true; lvl = 0;
+        if (area && cash >= 1 && low && area.buys === 0) {
+          const big = lastSold === 0 || c <= lastSold;
+          sBuy(big ? 100 : 50, px, ft, `low end of the tested area ${fmtA(area)}${big ? "" : " (above my last sell, so smaller)"}`, st); area.buys++;
         }
       }
       return { ev, bands, fin: cash + q * H[last].c, held: q * H[last].c, basis: cost };
@@ -3860,7 +3855,7 @@ async function runXlmChart() {
       `With round-number ranges added (new, same days): ${pc(rnd.fin / 1000 - 1)}, against ${pc(fin / 1000 - 1)} without. ${rev.length - rsells.length} buys, ${rsells.length} sells: ${rsells.filter((e) => e.pl > 0).length} in profit (${usd.format(rsells.filter((e) => e.pl > 0).reduce((a, e) => a + e.pl, 0))}), ${rsells.filter((e) => e.pl <= 0).length} at a loss (${usd.format(rsells.filter((e) => e.pl <= 0).reduce((a, e) => a + e.pl, 0))}). Realized: ${plx(rsells.reduce((a, e) => a + e.pl, 0), rsells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${rnd.held > 0 ? `${plx(rnd.held - rnd.basis, rnd.basis)} on ${usd.format(rnd.held)} still held` : "nothing held"}.`,
       `YOUR METHOD as you described it (new, same days), XLM only: ${sDesc(sA)}`,
       sB ? `YOUR METHOD with Bitcoin steady too: ${sDesc(sB)}` : "YOUR METHOD with Bitcoin steady too: Bitcoin prices didn't load, so only the XLM-only line ran.",
-      `Your method, in short: round numbers are the floors and ceilings (0.12, 0.125, 0.13). The area is the latest stretch, at least 12 hours and up to a month, that fits inside two neighbouring round bands. It enters with $100 only when the area has already touched its floor and ceiling twice, in the lower half of the area, keeping the rest in reserve. Under your last buy by a fifth of a band, it adds $25, only under your average cost, and stops buying at the next round level down. If price falls through that level or climbs out the top, it waits 12 hours for a new area, toes in with $50 at its low end, and adds $100 once that area is confirmed. It sells a third as price comes up to each round-number ceiling, only at a profit after fees, never at a loss, no stop, and repeats. The Bitcoin line also wants Bitcoin settled the same way before the first buy of an area.`,
+      `Your method, in short: round numbers are the floors and ceilings (0.12, 0.125, 0.13), with fuzzy edges. The area is the latest stretch inside two neighbouring round bands whose floor and ceiling were already touched twice (three times while Bitcoin is sliding). It enters in the lower half with $100, or $50 if that is above your last sell. Each time price drops under the band of your last buy and under your average, it adds $20. After a fall-through it waits for a new area to settle, then adds $50. It sells everything near the round-number ceiling, only at a profit after fees, never at a loss, no stop. After a breakout it waits for a new area.`,
       `No-ranges baseline (buy $50 at any hour, add $50 each 1% lower, sell thirds at break-even, +2%, +4%), tried from every hour of the stretch: ${baseSum(0)}. With a 10% stop under your average cost: ${baseSum(0.1)}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
       `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet. Round-number ranges (new): the two round numbers around the price, like 0.12 and 0.125; 24 hours of candles, 80% of closes between them, floor touched twice, ceiling once, gap clears fees; the old 48-hour reading is the fallback.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
