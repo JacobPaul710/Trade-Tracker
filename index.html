@@ -541,7 +541,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.11</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.12</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1749,7 +1749,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.11";
+const APP_VERSION = "0.9.12";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3632,8 +3632,8 @@ async function runXlmChart() {
   blindBusy = true;
   const sym = "XLM", WN = 48, NETMIN = 0.005, BRK = 1;
   let fee = feeRate().rate;
-  const WARM = 4 * 86400, SPAN = 5 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
-  // A random 5-day stretch in the last year that ends before Dec 10, 2026 (your time), so it never overlaps the Dec 10-18 days the rules were built on. The 4 days before it are read only to find the first range.
+  const WARM = 4 * 86400, SPAN = 21 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
+  // A random 3-week (21-day) stretch in the last year that ends before Dec 10, 2026 (your time), so it never overlaps the Dec 10-18 days the rules were built on. The 4 days before it are read only to find the first range.
   const earliest = Math.max(now - 365 * 86400, new Date(2025, 11, 20).getTime() / 1000), latest = new Date(2026, 11, 10).getTime() / 1000 - SPAN;
   const first = new Date(earliest * 1000); first.setHours(0, 0, 0, 0);
   const dayOne = first.getTime() / 1000 + 86400, days = Math.max(1, Math.floor((latest - dayOne) / 86400));
@@ -4071,7 +4071,7 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
   window.addEventListener("resize", draw);
   requestAnimationFrame(draw);
 }
-document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It picks a new random 5 days of XLM 1-minute candles, never Dec 10 or later (about a minute), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
+document.getElementById("replayBtn").addEventListener("click", () => showReplay(blindBusy ? replayText : "Tap XLM chart test. It picks a new random 3 weeks (21 days) of XLM 1-minute candles, never Dec 10 or later (25 days of minute candles load, so it takes a while), runs the Hourly range rules, and marks every buy and sell on the chart. Copy all copies the trade list."));
 
 // ---- Context log: what came in, what it affects, and how --------------------------
 // Kept on this device. A change is logged once it has held for three checks in a row, so a price flicker doesn't fill it.
