@@ -541,7 +541,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.14</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.15</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1749,7 +1749,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.14";
+const APP_VERSION = "0.9.15";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3635,9 +3635,23 @@ async function runXlmChart() {
   const WARM = 4 * 86400, SPAN = 21 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
   // A random 3-week (21-day) stretch in the last year that ends before Dec 10, 2026 (your time), so it never overlaps the Dec 10-18 days the rules were built on. The 4 days before it are read only to find the first range.
   const earliest = Math.max(now - 365 * 86400, new Date(2025, 11, 20).getTime() / 1000), latest = new Date(2026, 11, 10).getTime() / 1000 - SPAN;
-  const first = new Date(earliest * 1000); first.setHours(0, 0, 0, 0);
-  const dayOne = first.getTime() / 1000 + 86400, days = Math.max(1, Math.floor((latest - dayOne) / 86400));
-  const begin = new Date((dayOne + Math.floor(Math.random() * days) * 86400) * 1000); begin.setHours(0, 0, 0, 0);
+  // Sideways only: the stretch is picked from days where XLM's 21 days ended within 3% of where they began and the high-to-low range stayed under 15%.
+  showReplay("XLM chart test: finding a sideways stretch…");
+  let dRaw = [];
+  for (let to = latest + SPAN, from = to - 290 * 86400; to > earliest; to = from, from = to - 290 * 86400) {
+    let part = null;
+    for (let a = 0; a < 3 && !part; a++) { try { part = await coinbaseCandles(sym, 86400, Math.max(from, earliest), to); } catch (e) { await sleepMs(700 * (a + 1)); } }
+    if (!part) throw new Error("couldn't load daily prices to find a sideways stretch");
+    dRaw = mergeRows(dRaw, part); await sleepMs(200);
+  }
+  const D = dailyRows(dRaw, 0), sideways = [];
+  for (let i = 0; i + 20 < D.length; i++) {
+    if (D[i].t < earliest + WARM || D[i].t > latest) continue;
+    const seg = D.slice(i, i + 21), hi = Math.max(...seg.map((r) => r.h)), lo = Math.min(...seg.map((r) => r.l));
+    if (Math.abs(seg[20].c / seg[0].o - 1) <= 0.03 && hi / lo - 1 <= 0.15) sideways.push(D[i].t);
+  }
+  if (!sideways.length) throw new Error("no sideways stretch (within 3% and under a 15% range) found in the last year");
+  const begin = new Date(sideways[Math.floor(Math.random() * sideways.length)] * 1000);
   const start = begin.getTime() / 1000 - WARM, end = begin.getTime() / 1000 + SPAN;
   const fmt = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
@@ -3915,7 +3929,7 @@ async function runXlmChart() {
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => e.pl <= 0);
     const plx = (v, base) => `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))} (${base > 0 ? pc(v / base) : "n/a"})`;
     const lines = [`XLM chart test, rules as of version ${APP_VERSION} (built from your marks). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
-      `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (${Math.round((H[last].t - H[from].t) / 86400)} days), after 4 days read to find ranges and the longer picture. XLM itself ${pc(H[last].c / H[from].c - 1)}.`,
+      `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (${Math.round((H[last].t - H[from].t) / 86400)} days), after 4 days read to find ranges and the longer picture. XLM itself ${pc(H[last].c / H[from].c - 1)}. Picked as a sideways stretch (ended within about 3% of its start, high to low under 15%).`,
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} at a loss (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).`,
       `Realized P/L: ${plx(sells.reduce((a, e) => a + e.pl, 0), sells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${mine.held > 0 ? `${plx(mine.held - mine.basis, mine.basis)} on ${usd.format(mine.held)} still held` : "nothing held"}.`,
       `With limit orders (maker fees), same rules: at 0.50% each way ${pc(lim50.fin / 1000 - 1)} (${lim50.ev.filter((e) => e.side === "sell").length} sells); at 0.35% each way, after $10K of monthly volume, ${pc(lim35.fin / 1000 - 1)} (${lim35.ev.filter((e) => e.side === "sell").length} sells). Lower fees also make narrower ranges worth trading.`,
