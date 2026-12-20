@@ -318,6 +318,8 @@ details[open] summary { margin-bottom: 12px; }
 .odds { display: grid; gap: 10px; }
 .oddsRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .oddsRow label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.sellcalc { display: grid; gap: 10px; }
+.sellcalc label strong { font-size: 16px; color: var(--text, inherit); min-height: 34px; display: flex; align-items: center; }
 .oddsPct { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; }
 .watch { display: grid; gap: 12px; grid-template-rows: auto minmax(0, 1fr); }
 .watchHeadRow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -388,6 +390,16 @@ details[open] summary { margin-bottom: 12px; }
       <div class="metric"><span class="label">Realized P/L</span><strong id="realizedUsd">$0.00</strong></div>
     </div>
     <button type="button" class="fine priceNote" id="priceNote" aria-live="polite" aria-label="Refresh prices"><span class="cbLogo" aria-hidden="true">C</span><span id="priceNoteText"></span></button>
+  </section>
+
+  <section class="card sellcalc" id="sellCalc" aria-labelledby="sellCalcHead">
+    <h2 id="sellCalcHead">Sell price for a profit</h2>
+    <div class="oddsRow">
+      <label for="sellWant">Profit I want ($)<input class="num" id="sellWant" type="number" inputmode="decimal" step="any" placeholder="5"></label>
+      <label>Average entry<strong id="sellAvg">—</strong></label>
+    </div>
+    <div class="oddsPct" id="sellPx">Enter a dollar amount</div>
+    <p class="fine" id="sellNote"></p>
   </section>
 
   <section class="card" aria-labelledby="addHead">
@@ -541,7 +553,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.15</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.16</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1532,6 +1544,20 @@ function oddsUpdate() {
   oddsEl.pct.textContent = (100 * hit / n).toFixed(1) + "%";
   oddsEl.note.textContent = `${usdAvg.format(px)} now, ${up ? "up" : "down"} ${(Math.abs(move) * 100).toFixed(2)}% to ${usdAvg.format(target)} within ${h} hour${h > 1 ? "s" : ""}. It happened in ${hit} of the last ${n} ${h}-hour windows (touching, counted from each hour's open). Past frequency, not a promise.`;
 }
+// Sell price for a profit: what XLM has to reach for selling everything held to leave the profit you typed, after the sell fee.
+const sellEl = { want: $("sellWant"), avg: $("sellAvg"), px: $("sellPx"), note: $("sellNote") };
+function sellCalcUpdate(by) {
+  by = by || summarize(trades).by;
+  const h = by.XLM, want = parseFloat(sellEl.want.value);
+  if (!h || !(h.qty > 0)) { sellEl.avg.textContent = "—"; sellEl.px.textContent = "No XLM held"; sellEl.note.textContent = ""; return; }
+  const avg = h.cost / h.qty, f = feeRate();
+  sellEl.avg.textContent = usdSix.format(avg);
+  if (!(want > 0)) { sellEl.px.textContent = "Enter a dollar amount"; sellEl.note.textContent = ""; return; }
+  const P = (h.cost + want) / (h.qty * (1 - f.rate));
+  sellEl.px.textContent = usdSix.format(P);
+  sellEl.note.textContent = `Sell all ${qtyFmt.format(h.qty)} XLM at ${usdSix.format(P)} to make ${usd.format(want)} after the ${(f.rate * 100).toFixed(2)}% sell fee${f.assumed ? " (assumed, you have no fees saved yet)" : ""}. It counts what you paid for these coins, buy fees included.`;
+}
+sellEl.want.addEventListener("input", () => sellCalcUpdate());
 oddsEl.target.addEventListener("input", oddsUpdate);
 oddsEl.hours.addEventListener("input", oddsUpdate);
 setInterval(() => { if (!document.hidden && oddsEl.target.value) oddsUpdate(); }, 3000);
@@ -1749,7 +1775,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.15";
+const APP_VERSION = "0.9.16";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3635,28 +3661,31 @@ async function runXlmChart() {
   const WARM = 4 * 86400, SPAN = 21 * 86400, now = Math.floor(Date.now() / 1000 / 60) * 60;
   // A random 3-week (21-day) stretch in the last year that ends before Dec 10, 2026 (your time), so it never overlaps the Dec 10-18 days the rules were built on. The 4 days before it are read only to find the first range.
   const earliest = Math.max(now - 365 * 86400, new Date(2025, 11, 20).getTime() / 1000), latest = new Date(2026, 11, 10).getTime() / 1000 - SPAN;
-  // Sideways only: the stretch is picked from days where XLM's 21 days ended within 3% of where they began and the high-to-low range stayed under 15%.
-  showReplay("XLM chart test: finding a sideways stretch…");
-  let dRaw = [];
-  for (let to = latest + SPAN, from = to - 290 * 86400; to > earliest; to = from, from = to - 290 * 86400) {
-    let part = null;
-    for (let a = 0; a < 3 && !part; a++) { try { part = await coinbaseCandles(sym, 86400, Math.max(from, earliest), to); } catch (e) { await sleepMs(700 * (a + 1)); } }
-    if (!part) throw new Error("couldn't load daily prices to find a sideways stretch");
-    dRaw = mergeRows(dRaw, part); await sleepMs(200);
-  }
-  const D = dailyRows(dRaw, 0), sideways = [];
-  for (let i = 0; i + 20 < D.length; i++) {
-    if (D[i].t < earliest + WARM || D[i].t > latest) continue;
-    const seg = D.slice(i, i + 21), hi = Math.max(...seg.map((r) => r.h)), lo = Math.min(...seg.map((r) => r.l));
-    if (Math.abs(seg[20].c / seg[0].o - 1) <= 0.03 && hi / lo - 1 <= 0.15) sideways.push(D[i].t);
-  }
-  if (!sideways.length) throw new Error("no sideways stretch (within 3% and under a 15% range) found in the last year");
-  const begin = new Date(sideways[Math.floor(Math.random() * sideways.length)] * 1000);
-  const start = begin.getTime() / 1000 - WARM, end = begin.getTime() / 1000 + SPAN;
+  let start = 0, end = 0;
   const fmt = (t) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pc = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
   const p4 = (v) => "$" + v.toFixed(v < 1 ? 4 : 2);
   try {
+    // Sideways only: the 21 days must end within 3% of where they began. Of those, the calmer half (smaller high-to-low range) is used, then one is picked at random.
+    showReplay("XLM chart test: finding a sideways stretch…");
+    let dRaw = [];
+    for (let to = latest + SPAN, from = to - 290 * 86400; to > earliest; to = from, from = to - 290 * 86400) {
+      let part = null, why = "";
+      for (let a = 0; a < 3 && !part; a++) { try { part = await coinbaseCandles(sym, 86400, Math.max(from, earliest), to); } catch (e) { why = String(e.message || e); await sleepMs(700 * (a + 1)); } }
+      if (!part) throw new Error(`couldn't load daily prices to find a sideways stretch (${why})`);
+      dRaw = mergeRows(dRaw, part); await sleepMs(200);
+    }
+    const D = dailyRows(dRaw, 0), cand = [];
+    for (let i = 0; i + 20 < D.length; i++) {
+      if (D[i].t < earliest + WARM || D[i].t > latest) continue;
+      const seg = D.slice(i, i + 21), hi = Math.max(...seg.map((r) => r.h)), lo = Math.min(...seg.map((r) => r.l));
+      if (Math.abs(seg[20].c / seg[0].o - 1) <= 0.03) cand.push({ t: D[i].t, rng: hi / lo - 1 });
+    }
+    if (!cand.length) throw new Error(`no stretch in the last year ended within 3% of its start (${D.length} daily prices loaded)`);
+    cand.sort((x, y) => x.rng - y.rng);
+    const calm = cand.slice(0, Math.max(1, Math.ceil(cand.length / 2)));
+    const begin = new Date(calm[Math.floor(Math.random() * calm.length)].t * 1000);
+    start = begin.getTime() / 1000 - WARM; end = begin.getTime() / 1000 + SPAN;
     // 1-minute candles, 300 per request.
     let raw = [], to = end; const pages = Math.ceil((end - start) / 18000); let k = 0;
     while (to > start) {
@@ -3929,7 +3958,7 @@ async function runXlmChart() {
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => e.pl <= 0);
     const plx = (v, base) => `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))} (${base > 0 ? pc(v / base) : "n/a"})`;
     const lines = [`XLM chart test, rules as of version ${APP_VERSION} (built from your marks). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
-      `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (${Math.round((H[last].t - H[from].t) / 86400)} days), after 4 days read to find ranges and the longer picture. XLM itself ${pc(H[last].c / H[from].c - 1)}. Picked as a sideways stretch (ended within about 3% of its start, high to low under 15%).`,
+      `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (${Math.round((H[last].t - H[from].t) / 86400)} days), after 4 days read to find ranges and the longer picture. XLM itself ${pc(H[last].c / H[from].c - 1)}. Picked as a sideways stretch (ended within about 3% of its start, and among the calmer half by high-to-low range).`,
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} at a loss (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).`,
       `Realized P/L: ${plx(sells.reduce((a, e) => a + e.pl, 0), sells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${mine.held > 0 ? `${plx(mine.held - mine.basis, mine.basis)} on ${usd.format(mine.held)} still held` : "nothing held"}.`,
       `With limit orders (maker fees), same rules: at 0.50% each way ${pc(lim50.fin / 1000 - 1)} (${lim50.ev.filter((e) => e.side === "sell").length} sells); at 0.35% each way, after $10K of monthly volume, ${pc(lim35.fin / 1000 - 1)} (${lim35.ev.filter((e) => e.side === "sell").length} sells). Lower fees also make narrower ranges worth trading.`,
@@ -4377,6 +4406,7 @@ function render() {
   const avgRow = sym && by[sym] ? by[sym] : null;
   el.avgLabel.textContent = "Average entry";
   el.avgPrice.textContent = avgRow ? usdSix.format(avgRow.cost / avgRow.qty) : "—";
+  sellCalcUpdate(by);
 
   // Break-even price for the latest coin: the price at which the coins still held, plus what was realized, come out even.
   {
