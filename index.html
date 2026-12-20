@@ -527,7 +527,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.5</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.6</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -1702,7 +1702,7 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.5";
+const APP_VERSION = "0.9.6";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
@@ -3741,54 +3741,83 @@ async function runXlmChart() {
     // Fills are still at the next hour's open, so this only shows what the lower fee does, not perfect limit fills.
     const atFee = (f) => { const keep = fee; fee = f; const r = runYours(); fee = keep; return r; };
     const lim50 = atFee(0.005), lim35 = atFee(0.0035);
-    // 0.9.5, your method as you described it. Rules fixed before any result was seen:
-    // the area = the longest recent stretch (at least 12 hours, up to a month back) in which the closes stayed within 6% of each other, so the latest days decide it and older months only add context;
-    // it has to pay fees (1%+ after fees). Buy $100 when price is in the lowest third of that area (no floor touches or green candle needed), then $50 more each time a close is 1% under the last buy, up to 10 times (at most $600 in).
-    // Sell a third at break-even, +2% and +4% over the average cost after fees. Step aside (sell everything) if a close is 10% under the area's floor from when it started. Repeat when a new area shows.
-    // The Bitcoin version also needs Bitcoin's last 24 hourly closes within 3% of each other before a new entry.
-    const settledAt = (i) => {
+    // 0.9.6, your method as you described it in your own words (no percentages):
+    // Round numbers are the floors and ceilings (5 at the price's third digit: 0.12, 0.125, 0.13 for XLM; 45,000, 45,500, 46,000 for Bitcoin).
+    // AREA: the latest stretch (at least 12 hours, up to a month back) whose closes fit inside two neighbouring round bands, and that was already tested before you enter: the floor and the ceiling each touched twice (your own two-touches rule).
+    // After a break it has to settle again for 12 hours before it counts.
+    // BUY at the low end (the lower half of the area): $100 to enter (the rest of the $1,000 stays in reserve), then $25 more each time price drops a fifth of a band under your last buy (44.9, 44.8, 44.7...), only while it is above the next round level down, and only under your average cost.
+    // If price falls through that level, buying stops and it waits for a new area to settle; then it toes in with $50 at the low end of the new area (under your average cost), and once that area is confirmed (floor and ceiling each touched twice) it puts in another $100 to even out the two prices. If price climbs out over the top, the area ends the same way.
+    // SELL a third as price comes up to the round-number ceiling (the top of the area, or the next round number above), only at a profit after fees, never at a loss, no stop; one third per ceiling as it climbs. Then it repeats.
+    // The Bitcoin version also wants Bitcoin settled (12 hours inside two round bands) before the first buy of an area.
+    const stepOf = (v) => 5 * Math.pow(10, Math.floor(Math.log10(v)) - 2);
+    const bandOf = (v, st) => Math.floor(v / st + 1e-9);
+    const NEAR = 0.3; // 45.85 to 46.00 counts as "at the ceiling": 0.3 of a band (your numbers)
+    const scanArea = (rows, i, minJ, needTouch) => {
+      const st = stepOf(rows[i].c);
       let lo = Infinity, hi = -Infinity, n = 0;
-      for (let j = i; j >= 0 && n < 720; j--) {
-        const c2 = H[j].c, lo2 = Math.min(lo, c2), hi2 = Math.max(hi, c2);
-        if (hi2 / lo2 - 1 > 0.06) break;
+      for (let j = i; j > minJ && j >= 0 && n < 720; j--) {
+        const c2 = rows[j].c, lo2 = Math.min(lo, c2), hi2 = Math.max(hi, c2);
+        if (bandOf(hi2, st) - bandOf(lo2, st) > 1) break;
         lo = lo2; hi = hi2; n++;
       }
       if (n < 12) return { ok: false };
-      return { ok: hi * (1 - fee) / (lo * (1 + fee)) - 1 >= 0.01, floor: lo, ceil: hi, n };
+      const F = bandOf(lo, st) * st, G = (bandOf(hi, st) + 1) * st;
+      if (needTouch) {
+        let tl = 0, th = 0, a1 = -9, b1 = -9;
+        for (let j = i - n + 1; j <= i; j++) {
+          if (rows[j].l <= F + NEAR * st && j - a1 >= 3) { tl++; a1 = j; }
+          if (rows[j].h >= G - NEAR * st && j - b1 >= 3) { th++; b1 = j; }
+        }
+        if (tl < 2 || th < 2) return { ok: false };
+      }
+      return { ok: true, F, G, step: st, n };
     };
-    const btcOk = (i) => {
+    const btcSettled = (i) => {
       const k = bm ? bm.get(H[i].t) : undefined;
-      if (k === undefined || k < 23) return false;
-      let lo = Infinity, hi = -Infinity;
-      for (let j = k - 23; j <= k; j++) { lo = Math.min(lo, B[j].c); hi = Math.max(hi, B[j].c); }
-      return hi / lo - 1 <= 0.03;
+      return k !== undefined && k >= 11 && scanArea(B, k, -1, false).ok;
     };
     const runSettled = (useBtc) => {
-      let cash = 1000, q = 0, cost = 0, adds = 0, lastBuy = 0, lvl = 0, stopPx = 0;
-      const ev = [], LV = [0, 0.02, 0.04];
-      const sBuy = (amt, px, t, why) => { amt = Math.min(amt, cash); cash -= amt; q += amt * (1 - fee) / px; cost += amt; lastBuy = px; ev.push({ t, px, side: "buy", why, usd: amt }); };
+      let cash = 1000, q = 0, cost = 0, lastBuy = 0, lvl = 0, lastSoldU = 0, area = null, brokeAt = -1;
+      const ev = [], bands = [];
+      const sBuy = (amt, px, t, why) => { amt = Math.min(amt, cash); cash -= amt; q += amt * (1 - fee) / px; cost += amt; lastBuy = px; lastSoldU = 0; ev.push({ t, px, side: "buy", why, usd: amt }); };
       const sSell = (f, px, t, why) => {
         const qq = q * f, got = qq * px * (1 - fee), basis = cost * f;
         cash += got; ev.push({ t, px, side: "sell", why, usd: got, pl: got - basis }); q -= qq; cost -= basis;
-        if (f >= 0.999) { q = 0; cost = 0; adds = 0; lvl = 0; stopPx = 0; }
+        if (f >= 0.999) { q = 0; cost = 0; lvl = 0; lastSoldU = 0; if (area) area.buys = 0; }
       };
+      const fmtA = (a) => `${a.F.toFixed(4)} to ${a.G.toFixed(4)}`;
       for (let i = from; i < last; i++) {
         const c = H[i].c, px = H[i + 1].o > 0 ? H[i + 1].o : c, ft = H[i + 1].t;
+        if (area) bands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: area.F, ceil: area.G });
+        // Sells first: a third as price comes up to the round-number ceiling, only at a profit after fees.
         if (q > 0) {
-          const avg = cost / q, net = px * (1 - fee) / avg - 1;
-          if (stopPx && c <= stopPx) { sSell(1, px, ft, "stepped aside: 10% under the floor of the area"); continue; }
-          if (lvl < 3 && net >= LV[lvl]) { const f = 1 / (3 - lvl), L = LV[lvl]; lvl++; sSell(f, px, ft, `sold ${f >= 0.999 ? "the rest" : "a third"} at ${L ? "+" + L * 100 + "%" : "break-even"} over the average cost`); continue; }
-          if (adds < 10 && cash >= 1 && c <= lastBuy * 0.99) { sBuy(Math.min(50, cash), px, ft, "averaging down"); adds++; lvl = 0; }
+          const avg = cost / q, net = px * (1 - fee) / avg - 1, st = area ? area.step : stepOf(c), U = area ? area.G : (bandOf(c, st) + 1) * st;
+          if (lvl < 3 && net > 0 && c >= U - NEAR * st && U > lastSoldU) {
+            const f = 1 / (3 - lvl); lvl++; lastSoldU = U;
+            sSell(f, px, ft, `sold ${f >= 0.999 ? "the rest" : "a third"} at the round-number ceiling ${U.toFixed(4)}`); continue;
+          }
+        }
+        if (area && (c > area.G || c <= area.F - area.step + area.step / 5)) { area = null; brokeAt = i; }
+        if (!area) { const a = scanArea(H, i, brokeAt, false); if (a.ok && a.G * (1 - fee) / (a.F * (1 + fee)) > 1) area = { ...a, buys: 0, confirmed: false, big: false }; }
+        if (area && !area.confirmed) { const t = scanArea(H, i, brokeAt, true); if (t.ok && t.F === area.F && t.G === area.G) area.confirmed = true; }
+        if (q > 0) {
+          const avg = cost / q;
+          if (area && cash >= 1 && c < avg) {
+            const low = c <= area.F + (area.G - area.F) / 2;
+            if (area.buys === 0 && low) { const big = area.confirmed; sBuy(Math.min(big ? 100 : 50, cash), px, ft, big ? `new area ${fmtA(area)} confirmed: $100 at the low end` : `toe in at the low end of the new area ${fmtA(area)}`); area.buys++; area.big = big; lvl = 0; }
+            else if (area.buys > 0 && area.confirmed && !area.big && low) { sBuy(Math.min(100, cash), px, ft, `area ${fmtA(area)} confirmed: $100 more to even out the average`); area.big = true; lvl = 0; }
+            else if (area.buys > 0 && c <= lastBuy - area.step / 5) { sBuy(Math.min(25, cash), px, ft, `averaging down a little inside ${fmtA(area)}`); area.buys++; lvl = 0; }
+          }
           continue;
         }
-        const a = settledAt(i);
-        if (a.ok && cash >= 1 && c <= a.floor + (a.ceil - a.floor) / 3 && (!useBtc || btcOk(i))) { sBuy(Math.min(100, cash), px, ft, `low end of an area price has held ${a.n >= 48 ? Math.round(a.n / 24) + " days" : a.n + " hours"}`); stopPx = a.floor * 0.9; adds = 0; lvl = 0; }
+        if (area && area.confirmed && cash >= 1 && c <= area.F + (area.G - area.F) / 2 && (area.buys === 0 || c <= lastBuy - area.step / 5) && (!useBtc || area.buys > 0 || btcSettled(i))) {
+          const first = area.buys === 0;
+          sBuy(Math.min(first ? 100 : 25, cash), px, ft, first ? `low end of the tested area ${fmtA(area)}` : `averaging down a little inside ${fmtA(area)}`); area.buys++; if (first) area.big = true; lvl = 0;
+        }
       }
-      return { ev, fin: cash + q * H[last].c, held: q * H[last].c, basis: cost };
+      return { ev, bands, fin: cash + q * H[last].c, held: q * H[last].c, basis: cost };
     };
-    const sA = runSettled(false), sB = bm ? runSettled(true) : null, sShow = sB || sA;
-    const sBands = [];
-    for (let i = from; i < last; i++) { const a = settledAt(i); if (a.ok && (!sB || btcOk(i))) sBands.push({ t0: H[i].t, t1: H[i].t + 3600, floor: a.floor, ceil: a.ceil }); }
+    const sA = runSettled(false), sB = bm ? runSettled(true) : null, sShow = sB || sA, sBands = sShow.bands;
     const sDesc = (r) => {
       const e = r.ev, sl = e.filter((x) => x.side === "sell"), win = sl.filter((x) => x.pl > 0), los = sl.filter((x) => x.pl <= 0), sum = (xs) => xs.reduce((a, x) => a + x.pl, 0);
       return `${pc(r.fin / 1000 - 1)}. ${e.length - sl.length} buys, ${sl.length} sells: ${win.length} in profit (${usd.format(sum(win))}), ${los.length} at a loss (${usd.format(sum(los))}). Realized: ${plx(sum(sl), sl.reduce((a, x) => a + x.usd - x.pl, 0))}. Unrealized: ${r.held > 0 ? `${plx(r.held - r.basis, r.basis)} on ${usd.format(r.held)} still held` : "nothing held"}.`;
@@ -3831,13 +3860,13 @@ async function runXlmChart() {
       `With round-number ranges added (new, same days): ${pc(rnd.fin / 1000 - 1)}, against ${pc(fin / 1000 - 1)} without. ${rev.length - rsells.length} buys, ${rsells.length} sells: ${rsells.filter((e) => e.pl > 0).length} in profit (${usd.format(rsells.filter((e) => e.pl > 0).reduce((a, e) => a + e.pl, 0))}), ${rsells.filter((e) => e.pl <= 0).length} at a loss (${usd.format(rsells.filter((e) => e.pl <= 0).reduce((a, e) => a + e.pl, 0))}). Realized: ${plx(rsells.reduce((a, e) => a + e.pl, 0), rsells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${rnd.held > 0 ? `${plx(rnd.held - rnd.basis, rnd.basis)} on ${usd.format(rnd.held)} still held` : "nothing held"}.`,
       `YOUR METHOD as you described it (new, same days), XLM only: ${sDesc(sA)}`,
       sB ? `YOUR METHOD with Bitcoin steady too: ${sDesc(sB)}` : "YOUR METHOD with Bitcoin steady too: Bitcoin prices didn't load, so only the XLM-only line ran.",
-      `Your method, in short: it reads up to the last month, takes the longest recent stretch where closes stayed within 6% as the area (at least 12 hours, and it has to pay fees), buys $100 in the lowest third of it, adds $50 each 1% lower (at most $600 in), sells thirds at break-even, +2%, +4% over the average cost, steps aside 10% under the area's floor, and repeats. The Bitcoin line also needs Bitcoin within 3% over the last 24 hours before a new buy.`,
+      `Your method, in short: round numbers are the floors and ceilings (0.12, 0.125, 0.13). The area is the latest stretch, at least 12 hours and up to a month, that fits inside two neighbouring round bands. It enters with $100 only when the area has already touched its floor and ceiling twice, in the lower half of the area, keeping the rest in reserve. Under your last buy by a fifth of a band, it adds $25, only under your average cost, and stops buying at the next round level down. If price falls through that level or climbs out the top, it waits 12 hours for a new area, toes in with $50 at its low end, and adds $100 once that area is confirmed. It sells a third as price comes up to each round-number ceiling, only at a profit after fees, never at a loss, no stop, and repeats. The Bitcoin line also wants Bitcoin settled the same way before the first buy of an area.`,
       `No-ranges baseline (buy $50 at any hour, add $50 each 1% lower, sell thirds at break-even, +2%, +4%), tried from every hour of the stretch: ${baseSum(0)}. With a 10% stop under your average cost: ${baseSum(0.1)}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
       `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet. Round-number ranges (new): the two round numbers around the price, like 0.12 and 0.125; 24 hours of candles, 80% of closes between them, floor touched twice, ceiling once, gap clears fees; the old 48-hour reading is the fallback.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
       `Chart: 1-minute candles, showing your method's trades and areas. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell, type the dollar amount in the box, and tap the chart. Then Copy all and send it to Claude.`,
       "TRADES (current rules)", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."]),
-      `TRADES (your method${sB ? ", with Bitcoin steady" : ", XLM only"})`, ...(sShow.ev.length ? sShow.ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: no settled area with price at the low end."]),
+      `TRADES (your method${sB ? ", with Bitcoin steady" : ", XLM only"})`, ...(sShow.ev.length ? sShow.ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: no settled area with price at its low end."]),
       "TRADES (with round-number ranges)", ...(rev.length ? rev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades."])];
     showReplay(lines.join("\n\n").replace(/\n\n(TRADES[^\n]*)\n\n/g, "\n\n$1\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
     drawXlmChart(M, sShow.ev, sBands, H[from].t, H.slice(from - WN), replayText, fee);
