@@ -553,7 +553,7 @@ details[open] summary { margin-bottom: 12px; }
       <p class="sync-state" id="bkState" role="status" aria-live="polite"></p>
     </details>
   </section>
-    <button type="button" class="verBtn" id="verBtn">Version 0.9.18</button>
+    <button type="button" class="verBtn" id="verBtn">Version 0.9.19</button>
     <p class="fine" id="verState" role="status" aria-live="polite" hidden></p>
   </footer>
 </main>
@@ -624,6 +624,14 @@ function ymd(d) { return d.toLocaleDateString("en-CA"); }
 // Finds a date in spoken or typed text: "today", "yesterday", "January 5", "January 5 2026",
 // "1/5", "1/5/26" or "2026-01-05". Returns the date and the text with that date removed.
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+// A real calendar date as YYYY-MM-DD, or null. With no year said, a date that would be in the future means last year.
+function realDate(y, mo, d) {
+  const now = new Date(), said = y !== undefined && y !== null && y !== "";
+  let yy = said ? Number(y) : now.getFullYear();
+  const make = (v) => { const t = new Date(v, mo - 1, d, 12); return t.getMonth() === mo - 1 && t.getDate() === Number(d) ? ymd(t) : null; };
+  const out = make(yy);
+  return !said && out && out > ymd(now) ? make(yy - 1) : out;
+}
 function parseDate(text) {
   const now = new Date();
   let m;
@@ -632,18 +640,13 @@ function parseDate(text) {
     const d = new Date(now); d.setDate(d.getDate() - 1);
     return { date: ymd(d), rest: text.replace(m[0], " ") };
   }
-  if ((m = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))) {
-    return { date: `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`, rest: text.replace(m[0], " ") };
-  }
-  if ((m = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/))) {
-    const mo = MONTHS.indexOf(m[1]) + 1;
-    const y = m[3] || now.getFullYear();
-    return { date: `${y}-${String(mo).padStart(2, "0")}-${m[2].padStart(2, "0")}`, rest: text.replace(m[0], " ") };
-  }
-  if ((m = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/))) {
-    const y = m[3] ? (m[3].length === 2 ? "20" + m[3] : m[3]) : now.getFullYear();
-    return { date: `${y}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`, rest: text.replace(m[0], " ") };
-  }
+  const hit = (y, mo, d) => { const date = realDate(y, Number(mo), Number(d)); return date ? { date, rest: text.replace(m[0], " ") } : null; };
+  let r = null;
+  if ((m = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/)) && (r = hit(m[1], m[2], m[3]))) return r;
+  // Whole month names only, so "market 0.117" isn't March. A year is 20xx and not an amount ("December 18 2000 XLM").
+  const coinW = Object.values(COINS).flat().join("|");
+  if ((m = text.match(new RegExp("\\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d|\\.\\d)(?:,?\\s+(20\\d{2})(?!\\d|\\.\\d|\\s*(?:" + coinW + ")\\b))?"))) && (r = hit(m[3], MONTHS.indexOf(m[1].slice(0, 3)) + 1, m[2]))) return r;
+  if ((m = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/)) && (r = hit(m[3] && m[3].length === 2 ? "20" + m[3] : m[3], m[1], m[2]))) return r;
   return { date: null, rest: text };
 }
 
@@ -666,26 +669,36 @@ function parseTrade(raw) {
   }
   // A number, optionally with k or m, and optionally with "cents" or "dollars" after it.
   const NUM = "(\\d*\\.?\\d+)(?:\\s*(k|m)(?![a-z]))?\\s*(cents?|dollars?|bucks)?";
-  // "44 cents" is 0.44 and "2k" is 2000. A cents amount with a decimal point ("0.668 cents") is
+  // "44 cents" is 0.44, "11.5 cents" is 0.115 and "2k" is 2000. A cents amount under one ("0.668 cents") is
   // read as the decimal itself, 0.668, as it was said.
   const toUsd = (n, mult, unit) => {
     let v = parseFloat(n) * (mult === "k" ? 1e3 : mult === "m" ? 1e6 : 1);
-    if (unit && unit.startsWith("cent") && !n.includes(".")) v /= 100;
+    if (unit && unit.startsWith("cent") && (!n.includes(".") || v >= 1)) v = Number((v / 100).toPrecision(12));
     return v;
   };
   // The fee is said as "fee 2", "fee is 44 cents" or "2 dollar fee". It is taken out first, so its
   // number is never read as the amount or the price.
-  let fee = 0;
-  const fa = new RegExp("\\bfees?\\s*(?:of\\s*|is\\s*|was\\s*)?\\$?\\s*" + NUM).exec(text);
-  const fb = fa ? null : new RegExp("\\$?\\s*" + NUM + "\\s*(?:dollars?\\s*)?fees?\\b").exec(text);
+  // "fee 0.9%" is a share of the trade, worked out once the amount and price are known.
+  let fee = 0, feePct = 0;
+  const fa = new RegExp("\\bfees?\\s*(?:of\\s*|is\\s*|was\\s*|were\\s*|are\\s*)?\\$?\\s*" + NUM + "\\s*(%|percent)?").exec(text);
+  const fb = fa ? null : new RegExp("\\$?\\s*" + NUM + "\\s*(%|percent)?\\s*(?:dollars?\\s*)?fees?\\b").exec(text);
   const fm = fa || fb;
   if (fm) {
-    fee = toUsd(fm[1], fm[2], fm[3]);
+    if (fm[4]) feePct = parseFloat(fm[1]) / 100; else fee = toUsd(fm[1], fm[2], fm[3]);
     text = text.slice(0, fm.index) + " " + text.slice(fm.index + fm[0].length);
   }
+  // Clock times and the total are not the amount or the price.
+  text = text.replace(/\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\b\.?/g, " ").replace(/\b(?:at\s+)?\d{1,2}:\d{2}\b/g, " ");
+  const tm = new RegExp("\\b(?:for\\s+)?(?:a\\s+)?total(?:\\s+(?:of|is|was|paid|cost))?\\s*\\$?\\s*" + NUM).exec(text) || new RegExp("(?:\\bfor\\s+)?\\$\\s*" + NUM + "\\s*total\\b").exec(text);
+  let total = 0;
+  if (tm) { total = toUsd(tm[1], tm[2], tm[3]); text = text.slice(0, tm.index) + " " + text.slice(tm.index + tm[0].length); }
   // Each number in the note, with the words around it. A price is said after "at", "for" or "@",
   // or has a dollar sign, "cents" or "per coin". An amount sits next to the coin name or after "bought".
   const coinWords = Object.values(COINS).flat().join("|");
+  // "$50 of XLM" or "50 dollars worth of XLM" is money, not coins.
+  let spend = 0;
+  const sp = new RegExp("(?:\\$\\s*(\\d*\\.?\\d+)\\s*(?:dollars?\\s*)?|(\\d*\\.?\\d+)\\s*(?:dollars?|bucks)\\s*)(?:worth\\s+of\\s+|worth\\s+|of\\s+)(?=(?:" + coinWords + ")\\b)").exec(text);
+  if (sp) { spend = parseFloat(sp[1] || sp[2]); text = text.slice(0, sp.index) + " " + text.slice(sp.index + sp[0].length); }
   const found = [...text.matchAll(new RegExp("(\\$)?\\s*" + NUM, "g"))].map((m) => {
     const before = text.slice(Math.max(0, m.index - 12), m.index);
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24);
@@ -698,41 +711,60 @@ function parseTrade(raw) {
     const isQty = !labelPrice && (labelQty || new RegExp("^\\s*(of\\s+)?(" + coinWords + ")\\b").test(after) || /(bought|buy|buying|got|sold)\s*$/.test(before));
     return { value: toUsd(m[2], m[3], m[4]), isPrice, isQty };
   });
-  const qtyF = found.find((f) => f.isQty && !f.isPrice) || found.find((f) => !f.isPrice) || null;
+  const qtyF = spend ? null : found.find((f) => f.isQty && !f.isPrice) || found.find((f) => !f.isPrice) || null;
   const others = found.filter((f) => f !== qtyF);
   const priceF = others.filter((f) => f.isPrice).pop() || others[others.length - 1] || null;
-  const side = /\b(sold|sell|sale)\b/i.test(raw) ? "sell" : "buy";
-  return { coin, qty: qtyF ? qtyF.value : null, price: priceF ? priceF.value : null, fee, date: dp.date, side };
+  // null when neither was said: the caller then uses the trade before it, or the Buy / Sell button.
+  const side = /\b(sold|sell|selling|sale)\b/i.test(raw) ? "sell" : /\b(bought|buy|buying|purchased?)\b/i.test(raw) ? "buy" : null;
+  let qty = qtyF ? qtyF.value : null, price = priceF ? priceF.value : null;
+  if (spend && price > 0) qty = Number(((spend - (side === "sell" ? -1 : 1) * fee) / (price * (1 + (side === "sell" ? -1 : 1) * feePct))).toFixed(8));
+  // "500 XLM for $58.50": the total was said, not the price per coin, when only the total fits the market price.
+  const live = prices[coin]?.price, near = (v) => live > 0 && Math.abs(v / live - 1) < 0.5;
+  if (!total && qty > 0 && price > 0 && !near(price) && near(price / qty)) { total = price; price = null; }
+  if (!(price > 0) && total > 0 && qty > 0) price = Number(((total - (side === "sell" ? -1 : 1) * fee) / (qty * (1 + (side === "sell" ? -1 : 1) * feePct))).toPrecision(6));
+  if (feePct && qty > 0 && price > 0) fee = Number((qty * price * feePct).toFixed(6));
+  return { coin, qty, price, fee, date: dp.date, side };
 }
 
 // Splits a spoken or typed note into separate buys. A sentence break, "and", "also", "then" or "plus"
 // starts a new buy. Decimal points (0.5) are kept.
 let staged = [];
 function splitBuys(raw) {
-  const pieces = raw.split(/(?<!\d)\.(?!\d)|[;\n]+|\s+(?:and then|and|also|then|plus)\s+/i).map((s) => s.trim()).filter(Boolean);
+  const pieces = raw.replace(/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.(?=\s)/gi, "$1").replace(/\b([ap])\.\s?m\./gi, "$1m")
+    .split(/\.(?!\d)|[;\n]+|,?\s+(?:and then|and|also|then|plus)\s+|(?<=\d),?\s+(?=(?:bought|sold)\b)/i).map((s) => s.trim()).filter(Boolean);
   // A piece that only says a fee ("1 dollar fee") belongs to the buy before it.
   const chunks = [];
   const hasCoin = (c) => Object.values(COINS).flat().some((w) => new RegExp("\\b" + w + "\\b", "i").test(c));
+  const whole = (p) => p.coin && p.qty > 0 && p.price > 0;
   for (const c of pieces) {
+    // "and 300 at 0.116": its own amount and price, after a finished trade, is another trade of the same coin.
+    if (chunks.length && !hasCoin(c)) {
+      const prev = parseTrade(chunks[chunks.length - 1]), own = parseTrade(c);
+      if (whole(prev) && own.qty > 0 && own.price > 0) { chunks.push(`${prev.coin} ${c}`); continue; }
+    }
     // A fee, or a piece with no coin name in it ("and the amount was 0.5"), continues the buy before it.
     if (chunks.length && (/^(with\s+)?(a\s+)?(fees?\b|\$?\d[\d.,]*\s*(dollars?\s*)?fees?\b)/i.test(c) || !hasCoin(c))) chunks[chunks.length - 1] += " " + c;
     else chunks.push(c);
   }
   const complete = [], failed = [];
+  let last = side, lastDate = null;
   for (const c of chunks) {
     const p = parseTrade(c);
-    if (p.coin && p.qty > 0 && p.price > 0) complete.push(p); else failed.push(c);
+    last = p.side = p.side || last;
+    lastDate = p.date = p.date || lastDate;
+    if (whole(p)) complete.push(p); else failed.push(c);
   }
   return { complete, failed };
 }
 
 function stageAll(result) {
-  staged = result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, fee: p.fee || 0, side: p.side || "buy", date: p.date || el.when.value || ymd(new Date()) }));
+  // Added to any still waiting to be saved, never replacing them.
+  staged = staged.concat(result.complete.map((p) => ({ coin: p.coin, qty: p.qty, price: p.price, fee: p.fee || 0, side: p.side || "buy", date: p.date || el.when.value || ymd(new Date()) })));
   el.utter.value = "";
   syncHeard();
   renderStaged();
   const note = result.failed.length ? ` Couldn't read: ${result.failed.join("; ")}.` : "";
-  setStatus(`Found ${staged.length} buys. Check them, then tap Save all.${note}`);
+  setStatus(`Found ${staged.length} trades. Check them, then tap Save all.${note}`);
 }
 
 // ---- Coinbase order screenshot ------------------------------------------------
@@ -833,11 +865,18 @@ function parseScreenshot(raw, defaultSide = "buy") {
     const cand = dollars.filter((v) => v < 0.05 * subV && !(price > 0 && Math.abs(v - price) / price < 0.02));
     if (cand.length) fee = cand[0];
   }
+  // A fee that is missing or far too big was misread. Total minus subtotal gives it back.
+  let feeUnread = false;
+  if (subM && !(fee > 0 && fee < 0.03 * subV)) {
+    const totM = firstMatch(/\btotal\b[^0-9$\n]{0,14}\$?\s*(\d[\d,]*\.\d+)/i);
+    const gap = totM ? Math.abs(Number(totM[1].replace(/,/g, "")) - subV) : 0;
+    if (gap > 0 && gap < 0.03 * subV) fee = Number(gap.toFixed(6)); else { feeUnread = fee > 0 || /\bfee\b/i.test(raw); fee = 0; }
+  }
   if (!coin) missing.push("coin");
   if (!date) missing.push("date");
   if (!(price > 0)) missing.push("price");
   if (!(qty > 0)) missing.push("amount");
-  return { ok: missing.length === 0, missing, coin, side, date, price, qty, fee };
+  return { ok: missing.length === 0, missing, coin, side, date, price, qty, fee, feeUnread };
 }
 
 function loadTesseract() {
@@ -851,6 +890,7 @@ function loadTesseract() {
   });
 }
 
+let shotReading = false; // Keeps the app from reloading to a new version while a photo is being read.
 function setupScreenshot() {
   const btn = document.getElementById("shotBtn"), input = document.getElementById("shotFile");
   btn.addEventListener("click", () => input.click());
@@ -859,12 +899,15 @@ function setupScreenshot() {
     input.value = "";
     if (!file) return;
     setStatus("Reading the screenshot…");
+    shotReading = true;
     let r;
     try {
       await loadTesseract();
       const { data } = await window.Tesseract.recognize(file, "eng");
       r = parseScreenshot(data.text, side);
+      shotReading = false;
     } catch (e) {
+      shotReading = false;
       setStatus(`Couldn't read the screenshot. Type the ${side === "sell" ? "sell" : "buy"} instead.`);
       return;
     }
@@ -876,7 +919,7 @@ function setupScreenshot() {
     el.fee.value = r.fee ? String(r.fee) : "";
     el.when.value = r.date;
     setSide(r.side);
-    setStatus("");
+    setStatus(r.feeUnread ? "Couldn't read the fee. Type it in before saving." : "");
     el.entry.classList.add("fromTool");
     updatePreview();
   });
@@ -905,20 +948,23 @@ function renderStaged() {
 
 function saveStaged() {
   if (!staged.length) return;
-  const n = staged.length;
   const before = averages();
-  let skipped = [];
+  const skipped = [], keep = [];
+  let n = 0;
   for (const t of staged) {
     if (t.side === "sell") {
       const held = summarize(trades).by[t.coin]?.qty || 0;
-      if (t.qty > held + 1e-9) { skipped.push(`${t.qty} ${t.coin} (you hold ${held})`); continue; }
+      if (t.qty > held + 1e-9) { skipped.push(`${t.qty} ${t.coin} (you hold ${held})`); keep.push(t); continue; }
     }
-    trades.push({ id: newId(), coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, side: t.side, ...whenFields(t.date) });
+    trades.push({ id: newId(), coin: t.coin, qty: t.qty, price: t.price, fee: t.fee || 0, side: t.side, ...whenFields(t.date, t.side) });
+    n++;
   }
-  staged = [];
+  // A sale that couldn't be saved stays on the list.
+  staged = keep;
   renderStaged();
   setStatus(`Saved ${n} trade${n === 1 ? "" : "s"}.${skipped.length ? " Not saved, you don't hold enough: " + skipped.join("; ") + "." : ""}`);
-  showToast(`${n} trade${n === 1 ? "" : "s"} saved`);
+  showToast(`${n} trade${n === 1 ? "" : "s"} saved${skipped.length ? `, ${skipped.length} not saved` : ""}`);
+  if (!n) return;
   changed();
   floatOldAverages(before);
   loadPrices();
@@ -935,16 +981,21 @@ function readUtter() {
   if (!el.utter.value.trim()) return;
   const result = splitBuys(el.utter.value);
   if (result.complete.length >= 2) { stageAll(result); return; }
-  const p = parseTrade(el.utter.value);
+  const all = parseTrade(el.utter.value);
+  // One finished trade plus something unreadable: use the finished one and say what was left out.
+  const one = result.complete.length === 1 && result.failed.length ? result.complete[0] : null;
+  const p = one ? { ...one, date: one.date || all.date } : all;
+  const leftOut = one ? result.failed.filter((c) => /\d/.test(c)) : [];
   if (p.coin) el.coin.value = p.coin;
   if (p.qty != null) el.qty.value = String(p.qty);
   if (p.price != null) el.price.value = String(p.price);
-  if (p.fee) el.fee.value = String(p.fee);
+  // A full trade with no fee said clears a fee left over from the one before.
+  if (p.fee || (p.coin && p.qty != null && p.price != null)) el.fee.value = p.fee ? String(p.fee) : "";
   if (p.date) el.when.value = p.date;
-  setSide(p.side || "buy");
+  setSide(p.side || side);
   el.entry.classList.add("fromTool");
   setStatus(p.coin && p.qty != null && p.price != null
-    ? ""
+    ? (leftOut.length ? `Couldn't read: ${leftOut.join("; ")}. Only the trade shown will be saved.` : "")
     : "Couldn't find all three. Fill in what's missing.");
   updatePreview();
 }
@@ -990,7 +1041,7 @@ function shortDate(dateStr) {
 const NEAR_MARKET = 0.03;
 const qtyRound = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const pctFmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-// Average entry price of a coin, fees included, which is also its break-even price.
+// Average entry price of a coin, buy fees included.
 function avgEntry(sym) {
   const h = summarize(trades).by[sym];
   return h ? h.cost / h.qty : null;
@@ -1021,11 +1072,26 @@ function floatOldAverages(before) {
 }
 function newId() { return crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2); }
 // A buy dated today gets the time it was saved, so buys on the same day sort by time.
-// A buy dated another day is placed at noon on that day.
-function whenFields(dateStr) {
-  const today = dateStr === ymd(new Date());
-  return { at: today ? new Date().toISOString() : new Date(dateStr + "T12:00:00").toISOString(), timed: today, made: new Date().toISOString() };
+// A buy dated another day is placed at noon on that day. A sale dated another day goes after that day's other trades, so it never lands before the buys it sold.
+function whenFields(dateStr, sd) {
+  const today = dateStr === ymd(new Date()), made = new Date().toISOString();
+  if (today) return { at: made, timed: true, made };
+  let at = new Date(dateStr + "T12:00:00").getTime();
+  if (sd === "sell") {
+    for (const t of trades) { const v = Date.parse(t.at); if (ymd(new Date(v)) === dateStr) at = Math.max(at, v + 1000); }
+    at = Math.min(at, new Date(dateStr + "T23:59:59.999").getTime());
+  }
+  return { at: new Date(at).toISOString(), timed: false, made };
 }
+// The date box moves on to the new day when the app is left open overnight, unless a trade is half entered or another date was picked.
+let autoDay = ymd(new Date());
+function freshDay() {
+  const now = ymd(new Date());
+  if (now === autoDay || el.qty.value || el.price.value) return;
+  if (!el.when.value || el.when.value === autoDay) el.when.value = now;
+  autoDay = now;
+}
+let dupOk = "";
 function changed() {
   saveLocal();
   render();
@@ -1043,8 +1109,17 @@ function save(e) {
     const held = summarize(trades).by[coin]?.qty || 0;
     if (qty > held + 1e-9) { setStatus(`You hold ${qtyFmt.format(held)} ${coin}, so you can sell at most that.`); showToast(`You hold ${qtyFmt.format(held)} ${coin}. Can't sell more.`); return; }
   }
+  // The same screenshot or trade entered twice: ask for a second tap.
+  const dupKey = [side, coin, qty, price].join("|");
+  if (dupOk !== dupKey && trades.some((t) => (t.side === "sell" ? "sell" : "buy") === side && t.coin === coin && t.qty === qty && t.price === price)) {
+    dupOk = dupKey;
+    setStatus("You already saved this exact trade. Tap Save again to add it a second time.");
+    showToast("Already saved. Tap Save again to add it twice.");
+    return;
+  }
+  dupOk = "";
   const before = averages();
-  trades.push({ id: newId(), coin, qty, price, fee, side, ...whenFields(dateStr) });
+  trades.push({ id: newId(), coin, qty, price, fee, side, ...whenFields(dateStr, side) });
   el.utter.value = ""; el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date());
   el.entry.classList.remove("fromTool");
   syncHeard();
@@ -1217,7 +1292,7 @@ function groupCandles(raw, def) {
 // Coinbase returns at most 300 candles per request, newest first. Older history is fetched in pages.
 async function coinbaseCandles(sym, base, startSec, endSec) {
   const q = `granularity=${base}&start=${new Date(startSec * 1000).toISOString()}&end=${new Date(endSec * 1000).toISOString()}`;
-  const r = await fetch(`https://api.exchange.coinbase.com/products/${sym}-USD/candles?${q}`);
+  const r = await fetch(`https://api.exchange.coinbase.com/products/${sym}-USD/candles?${q}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {});
   if (!r.ok) throw new Error("candles " + r.status);
   const raw = await r.json();
   if (!Array.isArray(raw)) throw new Error("bad candles");
@@ -1230,7 +1305,9 @@ function mergeRows(a, b) {
 }
 async function fetchCandles(sym, def, force) {
   const key = sym + ":" + def.base + ":" + def.days;
-  const hit = candleCache[key];
+  let hit = candleCache[key];
+  // Away longer than one request can cover: start over, so there is no hole in the chart.
+  if (hit && Date.now() / 1000 - (hit.raw[0]?.[0] || 0) > 290 * def.base) hit = null;
   if (hit && !force && Date.now() - hit.at < CANDLE_TTL) return hit.raw;
   const nowSec = Date.now() / 1000;
   if (hit) {
@@ -1239,16 +1316,15 @@ async function fetchCandles(sym, def, force) {
     hit.at = Date.now();
     return hit.raw;
   }
-  const need = Math.ceil(def.days * 86400 / def.base);
-  let rows = [], end = nowSec, got = 0;
-  while (got < need) {
+  const oldest = nowSec - def.days * 86400;
+  let rows = [], end = nowSec;
+  // A page can be short when Coinbase has no candle for a quiet stretch, so only an empty page ends it.
+  while (end > oldest) {
     const from = end - 300 * def.base;
     const part = await coinbaseCandles(sym, def.base, from, end);
     if (!part.length) break;
     rows = mergeRows(rows, part);
-    got += part.length;
     end = from;
-    if (part.length < 300) break;
   }
   if (!rows.length) throw new Error("no candles");
   candleCache[key] = { at: Date.now(), raw: rows };
@@ -1280,21 +1356,24 @@ function renderSizes() {
 // Labels that would overlap are skipped.
 function axisLabels(candles, def, add, L, step, H) {
   const intraday = def.base < 86400;
+  // Candles of 2 hours and up can start on odd local hours, so any of them may carry a label.
+  const wide = (def.bucket || def.base) >= 7200;
   let lastX = -1e9, lastDay = "";
   candles.forEach((c, i) => {
     const d = new Date(c.t * 1000);
-    if (intraday && !(d.getHours() % 2 === 0 && d.getMinutes() === 0)) return;
+    if (intraday && !wide && !(d.getHours() % 2 === 0 && d.getMinutes() === 0)) return;
     const x = L + (i + 0.5) * step;
     if (x - lastX < 48) return;
     lastX = x;
-    const day = `${d.getMonth() + 1}/${d.getDate()}`;
+    // Daily candles and longer are stamped at UTC midnight.
+    const day = intraday ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
     const t = add("text", { x, y: H - 22, "text-anchor": "middle" });
     if (intraday) {
       t.textContent = d.toLocaleTimeString("en-US", { hour: "numeric" });
       if (day !== lastDay) { const dd = add("text", { x, y: H - 6, "text-anchor": "middle" }); dd.textContent = day; }
     } else {
       t.setAttribute("y", H - 8);
-      t.textContent = def.label === "1M" ? `${d.getMonth() + 1}/${d.getFullYear()}` : day;
+      t.textContent = def.label === "1M" ? `${d.getUTCMonth() + 1}/${d.getUTCFullYear()}` : day;
     }
     lastDay = day;
   });
@@ -1487,10 +1566,12 @@ async function loadChart(force) {
   try {
     const raw = await fetchCandles(chartSym, def, force);
     if (token !== chartToken) return;
-    chartData = { candles: groupCandles(raw, def), def };
+    chartData = { candles: groupCandles(raw, def), def, sym: chartSym };
     redrawChart();
   } catch (e) {
     if (token !== chartToken) return;
+    // A failed refresh keeps the chart that is already showing.
+    if (chartData && chartData.def === def && chartData.sym === chartSym && el.chartBox.querySelector("svg")) return;
     el.chartBox.replaceChildren(text("p", "fine", `Couldn't load the ${chartSym} chart. Check your connection.`));
   }
 }
@@ -1518,12 +1599,12 @@ watchEl.buy.addEventListener("click", () => { watchOverride = true; render(); $(
 
 // ---- Chance XLM reaches a price within some hours: how often it happened in the last 30 days of hourly candles ----
 const oddsEl = { target: $("oddsTarget"), hours: $("oddsHours"), pct: $("oddsPct"), note: $("oddsNote") };
-let oddsRows = null, oddsLoadedAt = 0, oddsBusy = false;
+let oddsRows = null, oddsLoadedAt = 0, oddsBusy = false, oddsFailAt = 0;
 try { const o = JSON.parse(localStorage.getItem("costbasis.odds.v1") || "{}"); if (o.target) oddsEl.target.value = o.target; if (o.hours) oddsEl.hours.value = o.hours; } catch (e) {}
 async function oddsLoad() {
-  if (oddsBusy || (oddsRows && Date.now() - oddsLoadedAt < 600000)) return;
+  if (oddsBusy || (oddsRows && Date.now() - oddsLoadedAt < 600000) || Date.now() - oddsFailAt < 30000) return;
   oddsBusy = true;
-  try { oddsRows = await hourlyRows("XLM", 30); oddsLoadedAt = Date.now(); } catch (e) { oddsEl.note.textContent = "Couldn't load XLM history. Check your connection."; }
+  try { oddsRows = (await hourlyRows("XLM", 30)).filter((r) => r.t + 3600 <= Date.now() / 1000).slice(-720); oddsLoadedAt = Date.now(); oddsFailAt = 0; } catch (e) { oddsFailAt = Date.now(); }
   finally { oddsBusy = false; }
   oddsUpdate();
 }
@@ -1532,7 +1613,8 @@ function oddsUpdate() {
   try { localStorage.setItem("costbasis.odds.v1", JSON.stringify({ target: oddsEl.target.value, hours: oddsEl.hours.value })); } catch (e) {}
   if (!(target > 0)) { oddsEl.pct.textContent = "Enter a price"; oddsEl.note.textContent = ""; return; }
   if (!px) { oddsEl.pct.textContent = "…"; oddsEl.note.textContent = "Waiting for the XLM price."; return; }
-  if (!oddsRows) { oddsEl.pct.textContent = "…"; oddsEl.note.textContent = "Loading the last 30 days of XLM."; oddsLoad(); return; }
+  if (!oddsRows) { oddsEl.pct.textContent = "…"; oddsEl.note.textContent = oddsFailAt ? "Couldn't load XLM history. Trying again shortly." : "Loading the last 30 days of XLM."; oddsLoad(); return; }
+  oddsLoad(); // Does nothing until the rows are 10 minutes old.
   const move = target / px - 1, up = move >= 0, R = oddsRows;
   let n = 0, hit = 0;
   for (let i = 0; i + h <= R.length; i++) {
@@ -1565,7 +1647,7 @@ oddsUpdate();
 
 // ---- Live prices: Coinbase first, CoinGecko as backup -----------------------
 async function fetchCoinbase(sym) {
-  const r = await fetch(`https://api.coinbase.com/v2/prices/${sym}-USD/spot`);
+  const r = await fetch(`https://api.coinbase.com/v2/prices/${sym}-USD/spot`, AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {});
   if (!r.ok) throw new Error("coinbase " + r.status);
   const j = await r.json();
   const v = parseFloat(j?.data?.amount);
@@ -1574,13 +1656,15 @@ async function fetchCoinbase(sym) {
 }
 
 async function fetchGecko(ids) {
-  const r = await fetch("https://api.coingecko.com/api/v3/simple/price?vs_currencies=usd&include_24hr_change=true&ids=" + encodeURIComponent(ids.join(",")));
+  const r = await fetch("https://api.coingecko.com/api/v3/simple/price?vs_currencies=usd&include_24hr_change=true&ids=" + encodeURIComponent(ids.join(",")), AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {});
   if (!r.ok) throw new Error("coingecko " + r.status);
   return r.json();
 }
 
 el.priceNote.addEventListener("click", () => { el.priceNoteText.textContent = "Updating prices…"; loadPrices(); });
+let priceSeq = 0, priceDone = 0;
 async function loadPrices(extra = []) {
+  const seq = ++priceSeq;
   const held = [...new Set([...trades.map((t) => t.coin), ...extra])];
   if (!held.length) { priceNote = "Add a buy to see live prices."; el.priceNoteText.textContent = priceNote; render(); return; }
   if (!lastPriceOk) {
@@ -1604,9 +1688,12 @@ async function loadPrices(extra = []) {
       via = Object.keys(next).length === held.length && missing.length === held.length ? "CoinGecko" : "Coinbase and CoinGecko";
     } catch (e) { /* no fallback either */ }
   }
+  // A slow answer never overwrites a newer one.
+  if (seq < priceDone) return;
   const got = Object.keys(next).length;
-  if (got) {
-    prices = { ...prices, ...next };
+  if (got) { prices = { ...prices, ...next }; priceDone = seq; }
+  // "Live" means the coin on the chart got its price, not just any coin.
+  if (got && (!chartSym || !held.includes(chartSym) || next[chartSym])) {
     lastPriceOk = Date.now();
     // Coinbase's own check gets the short note; a CoinGecko fallback still names its source.
     // The note stays the same between checks; it only changes if a check fails.
@@ -1709,6 +1796,7 @@ async function loadPortfolio(force) {
     drawPortfolio(bars);
   } catch (e) {
     if (token !== portToken) return;
+    if (portBars && key === portKey) { drawPortfolio(portBars); return; }
     el.portBox.replaceChildren(text("p", "fine", "Couldn't load your profit and loss. Check your connection."));
   }
 }
@@ -1775,10 +1863,11 @@ function drawPortfolio(bars) {
 }
 
 // The version button: fetch the published page and compare its version with this one.
-const APP_VERSION = "0.9.18";
+const APP_VERSION = "0.9.19";
 // Checks GitHub once a minute and reloads when a newer version is there.
 // It waits while you type, record, or have a buy filled in or staged but not saved, so nothing is lost.
 function userBusy() {
+  if (shotReading) return true;
   const a = document.activeElement;
   if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return true;
   if (el.mic.classList.contains("on")) return true;
@@ -1816,7 +1905,9 @@ el.verBtn.addEventListener("click", async () => {
     if (!res.ok) throw new Error("status " + res.status);
     const m = (await res.text()).match(/class="verBtn"[^>]*>Version (\d+(?:\.\d+)+)/);
     if (!m) throw new Error("no version found");
-    if (isNewer(APP_VERSION, m[1])) {
+    if (isNewer(APP_VERSION, m[1]) && userBusy()) {
+      el.verState.textContent = `Version ${m[1]} is ready. Save or clear the trade you're entering first.`;
+    } else if (isNewer(APP_VERSION, m[1])) {
       el.verState.textContent = `Version ${m[1]} is on GitHub. Reloading…`;
       setTimeout(() => location.replace(url), 800);
     } else {
@@ -1858,7 +1949,10 @@ function showCash() {
   const v = cashNow();
   el.cash.value = v === null ? "" : usd.format(v);
 }
+let cashTyped = false; // Only an amount typed since the box was tapped counts, so leaving it never puts an old amount back.
 function commitCash() {
+  if (!cashTyped) { showCash(); return; }
+  cashTyped = false;
   const txt = el.cash.value.replace(/[$,\s]/g, "");
   if (txt === "") { showCash(); return; }
   const v = parseFloat(txt);
@@ -2170,7 +2264,7 @@ function readChart(s, coin) {
   const reads = [];
   const stat = (fire) => backtest(fire, c);
   const reliab = (b) => (b.n >= 4 ? Math.max(0.3, Math.min(1.6, 0.5 + (b.rate - 0.5) * 3)) : 1);
-  const statText = (b) => (b.n >= 4 ? `On ${coin} over the last 2 years this worked ${b.hit} of ${b.n} times (price moved the right way within 10 days).` : "");
+  const statText = (b) => (b.n >= 4 ? `On ${coin} over the last 2 years this worked ${b.hit} of ${b.n} times (price had moved the right way 10 days later).` : "");
 
   // Trend from the 50-day and 200-day averages.
   const trendState = (i) => {
@@ -2340,7 +2434,9 @@ function readChart(s, coin) {
     text: `${coin} normally moves about ${(atr / price * 100).toFixed(1)}% a day (average true range ${fmtP(atr)}). The stop and target distances are built from this.` });
 
   // Breakouts: a new 20-day high or low, checked against volume.
-  const vNow = (s.v[last] + s.v[last - 1] + s.v[last - 2]) / 3, vRatio = s.vAvg[last - 3] ? vNow / s.vAvg[last - 3] : 1;
+  // The last three finished candles: one still filling up always looks light.
+  const vEnd = s.rows && last > 40 && s.rows[last].t + (s.rows[last].t - s.rows[last - 1].t) > Date.now() / 1000 ? last - 1 : last;
+  const vNow = (s.v[vEnd] + s.v[vEnd - 1] + s.v[vEnd - 2]) / 3, vRatio = s.vAvg[vEnd - 3] ? vNow / s.vAvg[vEnd - 3] : 1;
   {
     const fire = (i) => {
       if (i < 21) return 0;
@@ -2420,7 +2516,7 @@ function btcRead(s) {
 
 // Headlines: words that tend to move markets, weighted. Negative is bearish.
 const NEWS_WORDS = [
-  [/\b(war|invasion|invades?|missile strikes?|airstrikes?|bombing|nuclear threat|declares? war)\b/i, -3.5, "geo"],
+  [/\b((?<!trade )war|invasion|invades?|missile strikes?|airstrikes?|bombing|nuclear threat|declares? war)\b/i, -3.5, "geo"],
   [/\b(crash(es|ed)?|collapse[sd]?|meltdown|capitulation|bank run|contagion)\b/i, -3, "mkt"],
   [/\b(hack(ed)?|exploit(ed)?|stolen|drained|rug ?pull)\b/i, -2.5, "crypto"],
   [/\b(bankrupt(cy)?|insolven(t|cy)|default(s|ed)?)\b/i, -2.5, "econ"],
@@ -2744,7 +2840,7 @@ async function loadNews(sym) {
 }
 async function loadFearGreed() {
   try {
-    const r = await fetch("https://api.alternative.me/fng/?limit=1");
+    const r = await fetch("https://api.alternative.me/fng/?limit=1", AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {});
     const d = (await r.json()).data[0];
     sig.fng = { value: +d.value, label: d.value_classification };
     sig.fngAt = Date.now();
@@ -2767,15 +2863,13 @@ async function sigDaily(sym, days, bucket = "raw") {
     try { have.rows = mergeRows(have.rows, await page(nowSec - 10 * 86400, nowSec)); } catch (e) { /* keep what we have */ }
     return have.rows;
   }
-  let rows = [], end = nowSec, got = 0, partial = false;
-  const need = days;
-  while (got < need) {
+  let rows = [], end = nowSec, partial = false;
+  while (end > nowSec - days * 86400) {
     const from = end - 300 * 86400;
     let part;
     try { part = await page(from, end); } catch (e) { if (!rows.length) throw e; partial = true; break; }
     if (!part.length) break;
-    rows = mergeRows(rows, part); got += part.length; end = from;
-    if (part.length < 300) break;
+    rows = mergeRows(rows, part); end = from;
     await sleepMs(300);
   }
   if (!rows.length) throw new Error("no daily candles");
@@ -2788,7 +2882,7 @@ async function loadSignalData(force) {
   if (!sym || sig.loading) return;
   sig.loading = true;
   try {
-    try { sig.candles[sym] = await sigDaily(sym, 730); sigRetry = 0; }
+    try { sig.candles[sym] = (await sigDaily(sym, 730)).slice(0, 730); sigRetry = 0; }
     catch (e) { if (!sig.candles[sym]) sig.candles[sym] = null; if (sigRetry++ < 4) setTimeout(() => loadSignalData(true), 8000); }
     renderSignals();
     if (sym !== "BTC") { try { sig.candles.BTC = await sigDaily("BTC", 400); } catch (e) { /* counted without Bitcoin */ } }
@@ -3101,14 +3195,15 @@ function reactionCalc(topicId, sign, sym, rows) {
   for (const b of BASELINE) {
     if (!b.topics.includes(topicId) || Math.sign(b.w) !== sign) continue;
     const ts = b.t / 1000;
-    const i = a.asc.findIndex((r) => r[0] >= ts);
-    if (i < 0 || i + 10 >= a.asc.length || a.asc[i][0] - ts > 3 * 86400) continue;
-    const r = a.asc[i + 10][4] / a.asc[i][4] - 1;
+    // From the open of the event's own day, so the first reaction counts, to the close of the 10th day.
+    const i = a.asc.findLastIndex((r) => r[0] <= ts);
+    if (i < 0 || i + 9 >= a.asc.length || ts - a.asc[i][0] > 3 * 86400) continue;
+    const r = a.asc[i + 9][4] / a.asc[i][3] - 1;
     n++; sum += r; if (Math.sign(r) === sign) right++;
   }
   return n >= 3 ? { n, right, avg: sum / n } : null;
 }
-const reactionText = (rx, sign, sym) => rx ? `After ${rx.n} past ${sign < 0 ? "bad-news" : "good-news"} events like this, ${sym} ${sign < 0 ? "fell" : "rose"} within 10 days in ${rx.right} of ${rx.n} (average move ${rx.avg >= 0 ? "+" : "−"}${Math.abs(rx.avg * 100).toFixed(1)}%).` : "";
+const reactionText = (rx, sign, sym) => rx ? `After ${rx.n} past ${sign < 0 ? "bad-news" : "good-news"} events like this, ${sym} was ${sign < 0 ? "down" : "up"} 10 days later in ${rx.right} of ${rx.n} (average move ${rx.avg >= 0 ? "+" : "−"}${Math.abs(rx.avg * 100).toFixed(1)}%).` : "";
 // How much a headline counts, given the story it belongs to.
 function contextMult(p, w) {
   let best = { m: 1, note: "" };
@@ -3706,11 +3801,14 @@ async function runXlmChart() {
     const M = dailyRows(raw, 0).filter((r) => r.t >= start && r.t < end);
     showReplay("XLM chart test: loading Bitcoin hourly prices…");
     const B = await hourlyRows("BTC", Math.ceil((now - start) / 86400) + 1).catch(() => null);
-    const bm = B ? new Map(B.map((r, j) => [r.t, j])) : null;
+    // Bitcoin counts only if it covers the whole stretch. Part of it would quietly read as "not sliding".
+    const bm = B && B.length && B[0].t <= start + WARM - 48 * 3600 ? new Map(B.map((r, j) => [r.t, j])) : null;
     if (M.length < 2000) throw new Error(`only ${M.length} 1-minute candles came back`);
+    if (M[0].t > start + 86400 || M[M.length - 1].t < end - 86400 || M.some((r, j) => j && r.t - M[j - 1].t > 86400)) throw new Error("more than a day of prices is missing from this stretch");
     showReplay("XLM chart test: loading the month before, hourly…");
     const PRE = 26 * 86400;
     const pre = await hourlyRows(sym, Math.ceil((now - (start - PRE)) / 86400) + 1).catch(() => null);
+    const preShort = !pre || !pre.length || pre[0].t > start - PRE + 2 * 86400;
     // Hourly candles built from the minutes; the rules read these, exactly as in the Hourly range test.
     const H = [];
     for (const r of M) {
@@ -3862,7 +3960,7 @@ async function runXlmChart() {
         let tl = 0, th = 0, a1 = -9, b1 = -9;
         for (let j = i - n + 1; j <= i; j++) {
           if (rows[j].l <= F + IN * st && j - a1 >= 3) { tl++; a1 = j; }
-          if (rows[j].h >= G && j - b1 >= 3) { th++; b1 = j; }
+          if (rows[j].h >= G - 1e-9 && j - b1 >= 3) { th++; b1 = j; }
         }
         if (tl < minTouch || th < minTouch) return { ok: false };
       }
@@ -3876,10 +3974,11 @@ async function runXlmChart() {
       for (let j = k - 47; j <= k - 24; j++) { h2 = Math.max(h2, B[j].h); l2 = Math.min(l2, B[j].l); }
       return h1 < h2 && l1 < l2;
     };
-    const runSettled = (useBtc) => {
+    // waitStep: the same rules plus one. After a sell it doesn't buy again until price is a full round-number step under the round number it sold at, or above the last sell.
+    const runSettled = (useBtc, waitStep = false) => {
       // Checks every minute (1-minute candles). The area and the touches are read from the hourly candles that are already finished.
       const hIdx = new Map(H.map((r, j) => [r.t, j]));
-      let cash = 1000, q = 0, cost = 0, lastBuyFloor = 0, lastSold = 0, area = null, brokeAt = -1, doneH = -1, dipAdds = 0;
+      let cash = 1000, q = 0, cost = 0, lastBuyFloor = 0, lastSold = 0, waitAt = 0, area = null, brokeAt = -1, doneH = -1, dipAdds = 0;
       const ev = [], bands = [];
       // 0.9.17: one position never takes more than $500, and a sell has to clear at least 1% after fees.
       const CAP = 500, MINNET = 0.01;
@@ -3908,10 +4007,10 @@ async function runXlmChart() {
           let hi2 = -Infinity;
           for (let j = k - 1; j >= 0 && M[j].t > M[k].t - 7200; j--) hi2 = Math.max(hi2, M[j].h);
           const T = Math.max(U, Math.floor(hi2 / st + 1e-9) * st);
-          if (net >= MINNET && c >= T) {
+          if (net >= MINNET && c >= T - 1e-9) {
             const got = q * px * (1 - fee);
             ev.push({ t: ft, px, side: "sell", why: T > U ? `sold everything at ${T.toFixed(4)}, the round number under the 2-hour high of ${hi2.toFixed(4)}` : `sold everything at the round-number ceiling ${U.toFixed(4)}`, usd: got, pl: got - cost });
-            cash += got; q = 0; cost = 0; lastSold = px; dipAdds = 0; if (area) area.buys = 0; continue;
+            cash += got; q = 0; cost = 0; lastSold = px; waitAt = T - st; dipAdds = 0; if (area) area.buys = 0; continue;
           }
         }
         if (area && (c > area.G + OUT * area.step || c < area.F - OUT * area.step)) { area = null; brokeAt = i; continue; }
@@ -3924,17 +4023,17 @@ async function runXlmChart() {
           }
           continue;
         }
-        if (area && cash >= 1 && low && area.buys === 0) {
+        if (area && cash >= 1 && low && area.buys === 0 && !(waitStep && lastSold > 0 && c <= lastSold && c > waitAt + 1e-9)) {
           const big = lastSold === 0 || c <= lastSold;
           dipAdds = 0; sBuy(big ? 200 : 100, px, ft, `low end of the tested area ${fmtA(area)}${big ? "" : " (above my last sell, so smaller)"}`, st); area.buys++;
         }
       }
       return { ev, bands, fin: cash + q * M[M.length - 1].c, held: q * M[M.length - 1].c, basis: cost };
     };
-    const sA = runSettled(false), sB = bm ? runSettled(true) : null, sShow = sB || sA, sBands = sShow.bands;
+    const sA = runSettled(false), sB = bm ? runSettled(true) : null, sShow = sB || sA, sBands = sShow.bands, sW = runSettled(!!bm, true);
     const sDesc = (r) => {
       const e = r.ev, sl = e.filter((x) => x.side === "sell"), win = sl.filter((x) => x.pl > 0), los = sl.filter((x) => x.pl <= 0), sum = (xs) => xs.reduce((a, x) => a + x.pl, 0);
-      return `${pc(r.fin / 1000 - 1)}. ${e.length - sl.length} buys, ${sl.length} sells: ${win.length} in profit (${usd.format(sum(win))}), ${los.length} at a loss (${usd.format(sum(los))}). Realized: ${plx(sum(sl), sl.reduce((a, x) => a + x.usd - x.pl, 0))}. Unrealized: ${r.held > 0 ? `${plx(r.held - r.basis, r.basis)} on ${usd.format(r.held)} still held` : "nothing held"}.`;
+      return `${pc(r.fin / 1000 - 1)}. ${e.length - sl.length} buys, ${sl.length} sells: ${win.length} in profit (${usd.format(sum(win))}), ${los.length} at a loss (${usd.format(sum(los))}). Realized: ${plx(sum(sl), sl.reduce((a, x) => a + x.usd - x.pl, 0))}. Unrealized, before the fee to sell: ${r.held > 0 ? `${plx(r.held - r.basis, r.basis)} on ${usd.format(r.held)} still held` : "nothing held"}.`;
     };
     const old = runOld(), mine = runYours(), notes = mine.ev.filter((e) => e.side === "note"), ev = mine.ev.filter((e) => e.side !== "note"), fin = mine.fin;
     roundOn = true;
@@ -3966,7 +4065,7 @@ async function runXlmChart() {
     const sells = ev.filter((e) => e.side === "sell"), osells = old.ev.filter((e) => e.side === "sell");
     const wins = sells.filter((e) => e.pl > 0), cuts = sells.filter((e) => e.pl <= 0);
     const plx = (v, base) => `${v >= 0 ? "+" : "−"}${usd.format(Math.abs(v))} (${base > 0 ? pc(v / base) : "n/a"})`;
-    const lines = [`XLM chart test, rules as of version ${APP_VERSION} (built from your marks). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
+    const lines = [`${preShort ? "Heads up: the month before this stretch didn't fully load, so the area readings may differ on a rerun.\n\n" : ""}XLM chart test, rules as of version ${APP_VERSION} (built from your marks). Fees ${(fee * 100).toFixed(2)}% each way. $1,000 start: 30% range pool, 70% reserve.`,
       `Stretch: ${fmt(H[from].t)} to ${fmt(H[last].t)} (${Math.round((H[last].t - H[from].t) / 86400)} days), after 4 days read to find ranges and the longer picture. XLM itself ${pc(H[last].c / H[from].c - 1)}. Picked as a sideways stretch (ended within about 3% of its start, and among the calmer half by high-to-low range).`,
       `Result: ${pc(fin / 1000 - 1)}. ${ev.length - sells.length} buys, ${sells.length} sells: ${wins.length} in profit (${usd.format(wins.reduce((a, e) => a + e.pl, 0))}), ${cuts.length} at a loss (${usd.format(cuts.reduce((a, e) => a + e.pl, 0))}).`,
       `Realized P/L: ${plx(sells.reduce((a, e) => a + e.pl, 0), sells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${mine.held > 0 ? `${plx(mine.held - mine.basis, mine.basis)} on ${usd.format(mine.held)} still held` : "nothing held"}.`,
@@ -3974,13 +4073,15 @@ async function runXlmChart() {
       `With round-number ranges added (new, same days): ${pc(rnd.fin / 1000 - 1)}, against ${pc(fin / 1000 - 1)} without. ${rev.length - rsells.length} buys, ${rsells.length} sells: ${rsells.filter((e) => e.pl > 0).length} in profit (${usd.format(rsells.filter((e) => e.pl > 0).reduce((a, e) => a + e.pl, 0))}), ${rsells.filter((e) => e.pl <= 0).length} at a loss (${usd.format(rsells.filter((e) => e.pl <= 0).reduce((a, e) => a + e.pl, 0))}). Realized: ${plx(rsells.reduce((a, e) => a + e.pl, 0), rsells.reduce((a, e) => a + e.usd - e.pl, 0))}. Unrealized: ${rnd.held > 0 ? `${plx(rnd.held - rnd.basis, rnd.basis)} on ${usd.format(rnd.held)} still held` : "nothing held"}.`,
       `YOUR METHOD as you described it (new, same days), XLM only: ${sDesc(sA)}`,
       sB ? `YOUR METHOD with Bitcoin steady too: ${sDesc(sB)}` : "YOUR METHOD with Bitcoin steady too: Bitcoin prices didn't load, so only the XLM-only line ran.",
-      `Your method, in short (it watches the price every minute): round numbers are the floors and ceilings (0.12, 0.125, 0.13). A 0.12 floor counts from 0.1160 up to 0.1225, and a ceiling such as 0.125 starts at 0.125 and counts up to 0.129. The area is the latest stretch inside two neighbouring round bands whose floor and ceiling were already touched twice (three times while Bitcoin shows lower highs and lower lows, today against yesterday). No timer. It enters in the lower half with $200, or $100 if that is above your last sell. Each time price drops under the band of your last buy and under your average, it adds $50, twice at most, then waits for a new area and adds $75. It sells everything on the way up at the round number just under the highest price of the last 2 hours, but never lower than the first round-number ceiling that clears at least 1% after fees (a 2-hour high of 0.237 sells at 0.235). One position never takes more than $500. Never at a loss, no stop.`,
+      `YOUR METHOD plus the wait rule (new in 0.9.19, same days${sB ? ", with Bitcoin steady" : ", XLM only"}): ${sDesc(sW)} The one difference: after a sell it waits for a full round-number step lower before buying again (sold at 0.18, waits for 0.175). Above the last sell it can still buy $100.`,
+      `Your method, in short (it watches the price every minute): round numbers are the floors and ceilings (0.12, 0.125, 0.13). A 0.12 floor counts from 0.1160 up to 0.1225, and a ceiling such as 0.125 starts at 0.125 and counts up to 0.129. The area is the latest stretch inside two neighbouring round bands whose floor and ceiling were already touched twice (three times while Bitcoin shows lower highs and lower lows, today against yesterday). No timer. It enters in the lower half with $200, or $100 if that is above your last sell. Each time price drops under the band of your last buy and under your average, it adds $50, twice at most, then waits for a new area and adds $75. It sells everything on the way up, only when that clears at least 1% after fees. While an area is live it holds out for that area's ceiling, even if a lower round number would already pay. Out of an area it aims for the round number just under the 2-hour high or the next one above the price, whichever is higher. One position never takes more than $500. Never at a loss, no stop.`,
       `No-ranges baseline (buy $50 at any hour, add $50 each 1% lower, sell thirds at break-even, +2%, +4%), tried from every hour of the stretch: ${baseSum(0)}. With a 10% stop under your average cost: ${baseSum(0.1)}.`,
       `Old rules (cut at every break), same stretch: ${pc(old.fin / 1000 - 1)}. ${old.ev.length - osells.length} buys, ${osells.length} sells, ${osells.filter((e) => e.pl <= 0).length} at a loss.`,
       `Built from your marks: ranges read from the last 48 hours, any range that clears fees. First buy $100 at the floor, then $50 adds as it goes sideways or lower. When a range breaks: hold and add $50 each 1% lower if the range netted 1%+ after fees, cut if it didn't. Sell in thirds as it climbs: 50%, 80%, 95% of the range, or after averaging down at break-even, +2%, +4% over your average cost. Bitcoin isn't used yet. Round-number ranges (new): the two round numbers around the price, like 0.12 and 0.125; 24 hours of candles, 80% of closes between them, floor touched twice, ceiling once, gap clears fees; the old 48-hour reading is the fallback.${notes.length ? ` Held and averaged down after ${notes.length} break${notes.length > 1 ? "s" : ""}: ${notes.map((e) => fmt(e.t)).join(", ")}.` : ""}`,
       `Chart: 1-minute candles, showing your method's trades and areas. ▲ green = buy, ▼ = sell (blue in profit, red at a loss). Dashed lines are the floor and ceiling the rules saw. Drag to move; use the buttons to zoom or jump between trades. To show what you would have done, tap Mark range, then tap the floor where a range starts and the ceiling where it ends (repeat for each range), or tap Mark buy or Mark sell, type the dollar amount in the box, and tap the chart. Then Copy all and send it to Claude.`,
       "TRADES (current rules)", ...(ev.length ? ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: the rules found no range they would trade in this stretch."]),
       `TRADES (your method${sB ? ", with Bitcoin steady" : ", XLM only"})`, ...(sShow.ev.length ? sShow.ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades: no settled area with price at its low end."]),
+      "TRADES (your method plus the wait rule)", ...(sW.ev.length ? sW.ev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades."]),
       "TRADES (with round-number ranges)", ...(rev.length ? rev.map((e) => `${fmt(e.t)} ${e.side === "buy" ? "Buy" : "Sell"} ${usd.format(e.usd)} at ${p4(e.px)}${e.side === "sell" ? ` (${plx(e.pl, e.usd - e.pl)})` : ""}: ${e.why}`) : ["No trades."])];
     showReplay(lines.join("\n\n").replace(/\n\n(TRADES[^\n]*)\n\n/g, "\n\n$1\n").replace(/(\d{1,2}:\d\d [AP]M[^\n]*)\n\n(?=\w{3} \d)/g, "$1\n"));
     // 0.9.18: remember these 3 weeks, only once the report is out, so a failed run can pick them again.
@@ -4017,8 +4118,8 @@ function drawXlmChart(M, ev, bands, t0, HD, baseText, fee) {
       if (m.kind === "range") { rows.push(`Range detected here: ${ft(m.t0)} to ${ft(m.t1)}, floor ${pr(m.lo)}, ceiling ${pr(m.hi)}. Gap ${((m.hi / m.lo - 1) * 100).toFixed(2)}%, ${((m.hi * (1 - fee) / (m.lo * (1 + fee)) - 1) * 100).toFixed(2)}% after fees.`); continue; }
       if (m.kind === "buy") { open.push(m); if (m.usd) { hq += m.usd * (1 - fee) / m.p; hc += m.usd; } rows.push(`Buy detected here: ${ft(m.t)} at ${pr(m.p)}${m.usd ? `, ${usd.format(m.usd)}` : ""}.`); continue; }
       if (m.usd && hq > 0) {
-        const coins = Math.min(hq, m.usd / m.p), got = coins * m.p * (1 - fee), basis = hc * coins / hq; hq -= coins; hc -= basis; open.shift();
-        rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, ${usd.format(coins * m.p)}, against your average cost of ${pr(basis / coins / (1 - fee))}. ${got >= basis ? "Profit +" : "Loss −"}${usd.format(Math.abs(got - basis))} (${got >= basis ? "+" : "−"}${(Math.abs(got / basis - 1) * 100).toFixed(2)}%) after fees.${hq * m.p < 0.5 ? " That sold all you held." : ""}`);
+        const coins = Math.min(hq, m.usd / m.p), got = coins * m.p * (1 - fee), basis = hc * coins / hq; hq -= coins; hc -= basis; open.shift(); if (hq * m.p < 0.5) open.length = 0;
+        rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, ${usd.format(coins * m.p)}, against your average cost of ${pr(basis / coins)}. ${got >= basis ? "Profit +" : "Loss −"}${usd.format(Math.abs(got - basis))} (${got >= basis ? "+" : "−"}${(Math.abs(got / basis - 1) * 100).toFixed(2)}%) after fees.${hq * m.p < 0.5 ? " That sold all you held." : ""}`);
         continue;
       }
       if (!open.length) { rows.push(`Sell detected here: ${ft(m.t)} at ${pr(m.p)}, but no buy before it.`); continue; }
@@ -4250,14 +4351,17 @@ function renderSignals() {
   if (raw.length < 60) { setSig(`Not enough chart history for ${sym}.`, "", null); return done(); }
   const live = prices[sym]?.price;
   const chart = readChart(sigSeries(dailyRows(raw, live)), sym);
-  const btc = sym !== "BTC" && sig.candles.BTC ? btcRead(sigSeries(dailyRows(sig.candles.BTC, prices.BTC?.price))) : null;
+  const btc = sym !== "BTC" && sig.candles.BTC ? btcRead(sigSeries(dailyRows(sig.candles.BTC, watchOn() ? prices.BTC?.price : 0))) : null;
   const h = summarize(trades).by[sym] || { qty: 0, cost: 0 };
   const cash = Math.max(0, cashNow() ?? 0);
   const fee = feeRate();
   const ctx = contextSummary();
   // The latest sale of this coin, so the Advisor doesn't tell you to sell more as if you hadn't just sold.
-  const lastSale = trades.filter((t) => t.coin === sym && t.side === "sell").sort((a, b) => (b.at || "").localeCompare(a.at || ""))[0];
-  const recentSell = lastSale ? { hours: Math.max(0, (Date.now() - Date.parse(lastSale.at)) / 3600000), frac: lastSale.qty / (h.qty + lastSale.qty) } : null;
+  const lastSale = trades.filter((t) => t.coin === sym && t.side === "sell").sort((a, b) => (b.at || "").localeCompare(a.at || "") || (b.made || "").localeCompare(a.made || ""))[0];
+  // Its share is of what was held just before it.
+  const saleOrd = (t) => `${t.at || ""} ${t.made || ""}`;
+  const heldThen = lastSale ? summarize(trades.filter((t) => saleOrd(t) < saleOrd(lastSale))).by[sym]?.qty || 0 : 0;
+  const recentSell = lastSale ? { hours: Math.max(0, (Date.now() - Date.parse(lastSale.at)) / 3600000), frac: Math.min(1, lastSale.qty / Math.max(heldThen, lastSale.qty)) } : null;
   sig.prev ??= {};
   const d = decide({ chart, btc, fng: sig.fng, news: sig.news, ctx, qty: h.qty, cost: h.cost, cash, fee: fee.rate, coin: sym, recentSell, prev: sig.prev[sym] });
   sig.prev[sym] = d.action;
@@ -4363,6 +4467,7 @@ function render() {
     if (holding) watchOverride = false;
     const watching = !holding && !watchOverride;
     document.querySelector("main.wrap").classList.toggle("watching", watching);
+    if (watching && watchEl.sec.hidden) chartEnd = 0; // Entering it starts at the newest candle.
     watchEl.sec.hidden = !watching;
     if (watching) { updateWatchPrices(); loadWatch(false); }
   }
@@ -4424,7 +4529,8 @@ function render() {
     const realSym = avgRow ? avgRow.real : 0; // Profit from sales of this position only, not from earlier positions that were sold out.
     el.beLabel.textContent = "Break-even price";
     // If sales have already paid back everything still invested, any price is a gain, so break-even is $0 and never negative.
-    const be = avgRow && avgRow.qty > 0 ? (avgRow.cost - realSym) / avgRow.qty : NaN;
+    // The fee for selling counts too, so selling everything at this price really does come out even.
+    const be = avgRow && avgRow.qty > 0 ? (avgRow.cost - realSym) / (avgRow.qty * (1 - feeRate().rate)) : NaN;
     el.breakEven.textContent = !Number.isFinite(be) ? "—" : be <= 0 ? usd.format(0) : usdSix.format(be);
   }
 
@@ -4556,6 +4662,13 @@ function applyMerged(merged) {
   render();
 }
 
+// A backup GitHub refuses is shown on the page, not only inside the closed backup box.
+let bkFailShown = false;
+function showBkFail(msg) {
+  if (msg) { bkFailShown = true; showNotice(`GitHub backup isn't working (${msg})${/40[13]/.test(msg) ? ". The key may have expired" : ""}. Your trades are still saved on this device.`); setBkState(`Backup failed (${msg}).`); }
+  else if (bkFailShown) { bkFailShown = false; showNotice(""); }
+}
+
 // Pulls the GitHub copy, merges it with this device, then writes the merged list back.
 async function backupNow() {
   const s = readSettings();
@@ -4579,9 +4692,11 @@ async function backupNow() {
       if (!r.ok) throw new Error("GitHub " + r.status);
       break;
     }
+    showBkFail("");
     setBkState("Backed up to GitHub at " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".");
   } catch (e) {
     setBkState("Backup failed (" + e.message + "). Your buys are still saved on this phone.");
+    if (/^GitHub/.test(e.message)) showBkFail(e.message);
   }
 }
 
@@ -4597,9 +4712,11 @@ async function pullNow() {
     const onGitHub = new Set((remote.trades || []).map((t) => t.id));
     if (merged.map((t) => t.id).sort().join("|") !== before || (readCash()?.at || "") !== cashBefore) applyMerged(merged);
     // A buy made here that GitHub doesn't have yet gets sent up, and so does a cash amount typed here.
-    const mine = readCash();
-    if (merged.some((t) => !onGitHub.has(t.id)) || (mine && (!remote.cash || mine.at > remote.cash.at))) scheduleBackup();
-  } catch (e) { /* offline or GitHub busy: try again next minute */ }
+    const mine = readCash(), goneThere = new Set(remote.deleted || []);
+    showBkFail("");
+    // A delete made here that GitHub doesn't know about yet goes up too.
+    if ([...readDeleted()].some((id) => !goneThere.has(id)) || merged.some((t) => !onGitHub.has(t.id)) || (mine && (!remote.cash || mine.at > remote.cash.at))) scheduleBackup();
+  } catch (e) { if (/40[13]/.test(e.message)) showBkFail(e.message); /* offline or GitHub busy: try again next minute */ }
 }
 
 function scheduleBackup() {
@@ -4618,7 +4735,7 @@ async function restoreFromGitHub() {
     const data = JSON.parse(base64ToUtf8(f.content));
     const incoming = Array.isArray(data.trades) ? data.trades : [];
     adoptCash(data.cash);
-    const have = new Set(trades.map((t) => t.id));
+    const have = new Set([...trades.map((t) => t.id), ...readDeleted(), ...(data.deleted || [])]);
     let added = 0;
     for (const t of incoming) if (t?.id && !have.has(t.id)) { trades.push(t); added++; }
     changed();
@@ -4636,7 +4753,7 @@ function loadBackupSettings() {
 
 // ---- Wiring -----------------------------------------------------------------
 el.entry.addEventListener("submit", save);
-el.clear.addEventListener("click", () => { el.utter.value = ""; syncHeard(); el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.entry.classList.remove("fromTool"); setStatus(""); updatePreview(); });
+el.clear.addEventListener("click", () => { el.utter.value = ""; syncHeard(); el.coin.value = ""; el.qty.value = ""; el.price.value = ""; el.fee.value = ""; el.when.value = ymd(new Date()); dupOk = ""; el.entry.classList.remove("fromTool"); setStatus(""); updatePreview(); });
 [el.coin, el.qty, el.price, el.fee].forEach((i) => i.addEventListener("input", updatePreview));
 el.coin.addEventListener("input", () => { el.coin.value = el.coin.value.toUpperCase(); });
 el.saveAll.addEventListener("click", saveStaged);
@@ -4660,8 +4777,11 @@ el.bkForget.addEventListener("click", () => {
 // Keep prices fresh while the page is open, and back up when the phone goes to the background.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(backupTimer); if (readSettings()?.token) backupNow(); }
-  else pullNow();
+  else { freshDay(); pullNow(); }
 });
+setInterval(freshDay, 5000);
+// Another tab in this browser saved: take its list, so neither tab writes over the other.
+window.addEventListener("storage", (e) => { if (e.key === STORE_KEY || e.key === CASH_KEY) { loadLocal(); render(); } });
 // Buys added on another device show up here within a minute, without tapping anything.
 setInterval(() => { if (!document.hidden) pullNow(); }, 10 * 1000);
 setInterval(() => { if (!document.hidden && (trades.length || watchOn())) loadPrices(watchOn() ? ["XLM", "BTC"] : []); }, 5000);
@@ -4685,7 +4805,8 @@ setInterval(() => { if (!document.hidden && chartSym) loadChart(true); }, CANDLE
 setInterval(() => { if (!document.hidden && watchOn()) loadWatch(true); }, CANDLE_TTL);
 setInterval(() => { if (!document.hidden && trades.length) loadPortfolio(true); }, PORT_TTL);
 setInterval(() => { if (!document.hidden && chartSym) loadSignalData(true); }, 60 * 1000);
-el.cash.addEventListener("focus", () => { const v = cashNow(); el.cash.value = v === null ? "" : String(Math.round(v * 100) / 100); el.cash.select(); });
+el.cash.addEventListener("input", () => { cashTyped = true; });
+el.cash.addEventListener("focus", () => { cashTyped = false; const v = cashNow(); el.cash.value = v === null ? "" : String(Math.round(v * 100) / 100); el.cash.select(); });
 el.cash.addEventListener("blur", commitCash);
 // It saves as you type, a moment after you stop, so nothing is lost if the app is closed straight away.
 let cashTimer = 0;
